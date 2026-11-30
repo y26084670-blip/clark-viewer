@@ -1,4 +1,5 @@
 import { createGeometryViewSetting } from "../services/visualization/geometryViewSettings.js";
+import { installGeometryOverlayDrag } from "../services/visualization/geometryOverlayDrag.js";
 import { ProtocolCheck } from "../components/protocol/ProtocolCheck.jsx";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { installSourcesFieldsKeyboard } from "../services/sourcesFieldsKeyboard.js";
@@ -37,7 +38,7 @@ export function SourcesFields3D(props) {
   const flightBusy = () => flightState() !== "idle";
   const changeTime = index => { if (!flightBusy()) props.setTime(index); };
   onMount(()=>createEffect(() => {
-    if (props.active === false) { setOpenSourceMenu(null); return; }
+    if (props.active === false) { setOpenSourceMenu(null); setPresentationOpen(false); return; }
     const remove=installSourcesFieldsKeyboard(window,{blocked:()=>props.movieBusy,flightBusy,
       time:()=>props.time,maxTime:()=>props.task?.general.countTimeSteps??0,setTime:changeTime,
       view:command=>setCameraRequest(previous=>({command,sequence:(previous?.sequence??0)+1}))});
@@ -53,6 +54,9 @@ export function SourcesFields3D(props) {
   const [streamlineMethod, setStreamlineMethod] = createSignal(savedStreamlines?.method ?? "trilinear");
   const [streamlineNotice, setStreamlineNotice] = createSignal("");
   const [openSourceMenu, setOpenSourceMenu] = createSignal(null);
+  const [presentationOpen, setPresentationOpen] = createSignal(false);
+  let presentationButton;
+  let presentationPosition = { x: 0.5, y: 0 };
   const [geometryToolbarHost, setGeometryToolbarHost] = createSignal(null);
   const savedGraphs = props.task && graphSessions.get(props.task);
   const [graphsOnly, setGraphsOnly] = createSignal(savedGraphs?.only ?? false);
@@ -84,7 +88,7 @@ export function SourcesFields3D(props) {
   const sliceChoice = (recordIndex, direction, previous) => ({ recordIndex, direction,
     discrete: previous?.direction === direction ? previous.discrete : middleGraphDiscrete(sliceCount(recordIndex, direction)) });
   const closeGraphChoice = () => { setAddingSlice(false); setDirectionMenu(null); setPreviewSlice(null); };
-  createEffect(() => { if (openSourceMenu() !== "graphs" || props.movieBusy) closeGraphChoice(); });
+  createEffect(() => { if (!presentationOpen() || props.movieBusy) closeGraphChoice(); });
   function addSlice(direction) {
     if (graphBlocked()) return;
     const record = props.task.elements[addElement()];
@@ -375,6 +379,19 @@ export function SourcesFields3D(props) {
     ? RESULT_LAYER_QUANTITY_LABELS.none
     : `${RESULT_LAYER_QUANTITY_LABELS[key]}, ${QUANTITIES[key]?.unit ?? ""}`;
   const toggleSourceMenu = name => setOpenSourceMenu(current => current === name ? null : name);
+  function closePresentation() {
+    setPresentationOpen(false);
+    presentationButton?.focus({ preventScroll: true });
+  }
+  function mountPresentation(panel) {
+    const drag = installGeometryOverlayDrag(panel, {
+      getPosition: () => presentationPosition,
+      setPosition: position => { presentationPosition = position; },
+    });
+    onCleanup(drag.dispose);
+    queueMicrotask(() => { if (panel.isConnected) panel.focus({ preventScroll: true }); });
+  }
+
   function positionSourcePanel(element) {
     const place = () => {
       if (!element.isConnected) return;
@@ -450,124 +467,10 @@ export function SourcesFields3D(props) {
         }}</For>
 
         <div class="source-toolbar-menu">
-          <button type="button" class="source-toolbar-menu-button"
-            aria-expanded={["presentation", "graphs"].includes(openSourceMenu())} aria-label="Представление"
-            title="Настроить карту, нормализацию и минимакс; построить линейные графики в 3D окне"
-            onClick={() => toggleSourceMenu("presentation")}>Представление</button>
-          <Show when={openSourceMenu() === "presentation"}>
-            <div class="source-toolbar-menu-panel source-presentation-panel" ref={positionSourcePanel}>
-              <label><input type="checkbox" aria-label="Карта" checked={effectiveColorMap()} disabled={props.movieBusy}
-                onChange={event => changeColorMap(event.currentTarget.checked)} /> Карта</label>
-              <label title="Одинаковая длина векторов; цвет соответствует исходному модулю">
-                <input type="checkbox" aria-label="Нормализовать вектора" checked={normalizeVectors()}
-                  disabled={!hasVectors() || props.movieBusy}
-                  onChange={event => changeNormalizeVectors(event.currentTarget.checked)} /> Нормализовать вектора
-              </label>
-              <label title={globalRanges().available ? "Общие пределы за весь расчёт из HDF5." : globalRanges().reason}>
-                <input type="checkbox" aria-label="Общий минимакс" checked={effectiveGlobalMinMax()}
-                  disabled={props.movieBusy || !globalRanges().available}
-                  onChange={event => !props.movieBusy && globalRanges().available
-                    && setGlobalMinMax(event.currentTarget.checked)} /> Общий минимакс
-              </label>
-              <button type="button" class="source-toolbar-menu-button" aria-haspopup="dialog"
-                title="Открыть панель графиков" onClick={() => setOpenSourceMenu("graphs")}>Графики</button>
-            </div>
-          </Show>
-          <Show when={openSourceMenu() === "graphs"}>
-            <div class="source-toolbar-menu-panel source-graphs-panel" ref={positionSourcePanel} role="dialog" aria-label="Графики в 3D" onKeyDown={event => {
-              if (event.key === "Escape") { event.stopPropagation(); closeGraphChoice(); }
-            }}>
-              <div class="source-graphs-header">
-                <div class="source-graphs-controls">
-                  <label class="source-toolbar-option" title="Оставить геометрию и включённые поверхности графиков; скрыть расчётные векторы, карты и векторные линии."><input type="checkbox" checked={graphsOnly()} disabled={graphBlocked()}
-                    onChange={event => setGraphsOnly(event.currentTarget.checked)} /> Только графики</label>
-                  <label class="source-toolbar-option" title="Показать над видимыми площадками поверхности выбранной величины областей: X — красная, Y — зелёная, Z — синяя. Снятие флажка скрывает поверхности."><input type="checkbox" checked={areaGraphs()} disabled={graphBlocked()}
-                    onChange={event => {
-                      if (event.currentTarget.checked && regionsQuantity() === "none") setRegionsQuantity(props.task.metadata.HS ? "Bs" : "As");
-                      setAreaGraphs(event.currentTarget.checked);
-                    }} /> Графики над площадками</label>
-                  <Show when={areaGraphs() && QUANTITIES[regionsQuantity()]?.components === 3}>
-                    <div class="source-slice-actions" role="group" aria-label="Компоненты графиков над площадками">
-                      <For each={["X", "Y", "Z"]}>{(axis, index) =>
-                        <label class="source-toolbar-option" title={`Показать компоненту ${axis} над всеми видимыми площадками`}>
-                          <input type="checkbox" aria-label={`Компонента ${axis} над площадками`} checked={areaGraphComponents()[index()]} disabled={graphBlocked()}
-                            onChange={event => setAreaGraphComponent(index(), event.currentTarget.checked)} /> {axis}
-                        </label>
-                      }</For>
-                    </div>
-                  </Show>
-                  <div class="source-slice-actions">
-                    <label class="source-toolbar-option" title="Показать или скрыть все добавленные срезы. Скрытие сохраняет строки таблицы и выбранные дискреты."><input type="checkbox" checked={sliceGraphs()} disabled={graphBlocked()}
-                      onChange={event => setSliceGraphs(event.currentTarget.checked)} /> Срезы в элементах</label>
-                    <button type="button" aria-expanded={addingSlice()} disabled={graphBlocked() || !props.task?.elements?.length}
-                      title="Добавить график среза: выберите элемент, наведите на направление для предпросмотра и нажмите на плоскость. Создаётся центральный слой; номер дискрета меняется в таблице. Повторное нажатие закрывает выбор."
-                      onClick={() => { setAddingSlice(!addingSlice()); setDirectionMenu(null); setPreviewSlice(null);
-                        setAddElement(selectedSlice()?.recordIndex ?? Math.max(0, props.task.elements.findIndex(r => props.elements.includes(r.id)))); }}>Добавить</button>
-                    <button type="button" disabled={graphBlocked() || !selectedSlice()} onClick={deleteSlice}
-                      title="Удалить выбранную строку таблицы и её график во всех симметричных образах. Сначала выберите строку щелчком; элемент и файлы результатов сохраняются.">Удалить</button>
-                  </div>
-                </div>
-                <aside class="source-graphs-reminder" aria-label="Напоминание о графиках" lang="ru">
-                  <p>Текущие настройки и наборы графиков автосохраняются для следующих сессий.</p>
-                  <p>Используйте выпадающее меню над поверхностью 2D графика для добавления 1D графиков.</p>
-                </aside>
-              </div>
-              <Show when={addingSlice()}>
-                <div class="source-slice-add">
-                  <label>Элемент <select aria-label="Элемент для среза" value={addElement()}
-                    title="Элемент для нового среза: порядковый номер и имя из списка элементов."
-                    onChange={event => { setAddElement(Number(event.currentTarget.value)); setPreviewSlice(null); }}>
-                    <For each={props.task.elements}>{record => <option value={record.recordIndex}>№{record.id} · {record.name}</option>}</For>
-                  </select></label>
-                  <DirectionChoices recordIndex={addElement()} choose={addSlice} />
-                </div>
-              </Show>
-              <div class="source-slice-scroll">
-                <table class="source-slice-table" aria-label="Графики срезов элементов">
-                  <thead><tr><th title="Имя элемента из исходных данных; только для чтения.">Имя элемента</th>
-                    <th title="Порядковый номер элемента в списке; только для чтения.">Номер</th>
-                    <th title="Срез поперёк выбранного направления DV; в скобках число дискретов этого направления.">Направление среза</th>
-                    <th title="Номер слоя ЭО в выбранном направлении, от 1 до числа дискретов.">Дискрет</th>
-                    <th title="Глобальная компонента вектора X, Y или Z; для скалярной величины выбор не требуется.">Компонента</th></tr></thead>
-                  <tbody><For each={graphSlices().map(s => s.id)}>{id => {
-                    const slice = () => graphSlices().find(s => s.id === id);
-                    return <tr classList={{ selected: activeSlice() === id }}
-                    aria-selected={activeSlice() === id} tabIndex="0" title="Щёлкните для выделения среза и подсветки его элемента в 3D."
-                    onClick={event => { if (!graphBlocked()) { setActiveSlice(id); if (!event.target.closest(".source-slice-direction")) { setDirectionMenu(null); setPreviewSlice(null); } } }}
-                    onFocusIn={event => { if (!graphBlocked()) {
-                      if (activeSlice() !== id || !event.target.closest(".source-slice-direction")) { setDirectionMenu(null); setPreviewSlice(null); }
-                      setActiveSlice(id);
-                    } }}>
-                    <td title={`Имя элемента: ${props.task.elements[slice().recordIndex]?.name}`}>{props.task.elements[slice().recordIndex]?.name}</td>
-                    <td title="Порядковый номер элемента в списке; только для чтения.">{props.task.elements[slice().recordIndex]?.id}</td>
-                    <td><button type="button" class="source-slice-direction" aria-haspopup="menu" aria-expanded={directionMenu() === id}
-                      title="Выбрать направление среза с предпросмотром. В скобках — число дискретов; при смене направления выбирается центральный слой."
-                      disabled={graphBlocked()} onClick={() => { setDirectionMenu(directionMenu() === id ? null : id); setAddingSlice(false); setPreviewSlice(null); }}>
-                      {sliceLabel(slice().recordIndex, slice().direction)}</button>
-                    </td>
-                    <td><input type="number" class="source-slice-discrete" aria-label={`Дискрет среза ${id}`}
-                      min="1" max={sliceCount(slice().recordIndex, slice().direction)} step="1" value={slice().discrete} disabled={graphBlocked()}
-                      title={`Слой от 1 до ${sliceCount(slice().recordIndex, slice().direction)}. Плоскость проходит через центры ЭО слоя; изменение номера сразу перемещает срез.`}
-                      onInput={event => changeSlice(id, { discrete: event.currentTarget.valueAsNumber })}
-                      onBlur={event => { event.currentTarget.value = String(slice().discrete); }}
-                      onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.value = String(slice().discrete); } }} />
-                    </td>
-                    <td title={sliceScalar(slice()) ? "Выбрана скалярная величина: компоненты X, Y, Z неприменимы." : "Выбрать глобальную компоненту вектора для этой поверхности."}>
-                      <select aria-label={`Компонента среза ${id}`} value={slice().component} disabled={graphBlocked() || sliceScalar(slice())}
-                      onChange={event => changeSlice(id, { component: Number(event.currentTarget.value) })}>
-                      <For each={["X", "Y", "Z"]}>{(name, index) => <option value={index()}>{name}</option>}</For>
-                    </select></td>
-                  </tr>; }}</For></tbody>
-                </table>
-              </div>
-              <Show when={directionMenu() !== null && selectedSlice()}>
-                <DirectionChoices recordIndex={selectedSlice().recordIndex} slice={selectedSlice()} choose={direction => changeSlice(directionMenu(), { direction })} />
-              </Show>
-              <Show when={graphBusy()}><span role="status">Построение поверхностей…</span></Show>
-              <Show when={graphError()}><span class="source-graph-error" role="alert">{graphError()}</span></Show>
-              <Show when={!graphReady()}><span role="status">Загрузка настроек графиков…</span></Show>
-            </div>
-          </Show>
+          <button ref={presentationButton} type="button" class="source-toolbar-menu-button" aria-haspopup="dialog"
+            aria-expanded={presentationOpen()} aria-label="Представление"
+            title="Настроить карту, нормализацию и минимакс, графики над площадками и срезы в элементах"
+            onClick={() => { setOpenSourceMenu(null); setPresentationOpen(open => !open); }}>Представление</button>
         </div>
         <div class="source-toolbar-menu">
           <button type="button" class="source-toolbar-menu-button"
@@ -642,6 +545,138 @@ export function SourcesFields3D(props) {
           resultVectorColorMap={effectiveColorMap()}
           resultNormalizeVectors={normalizeVectors()}
           performanceProfile={performanceProfile()} />
+        <Show when={presentationOpen()}>
+          <section class="source-presentation-panel" ref={mountPresentation} role="dialog" aria-modal="false"
+            aria-label="Представление" tabindex="-1" onKeyDown={event => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (addingSlice() || directionMenu() !== null) {
+                closeGraphChoice();
+                event.currentTarget.focus({ preventScroll: true });
+              } else closePresentation();
+            }}>
+            <header class="source-presentation-heading">
+              <h2 class="geometry-overlay-drag-handle" title="Перетащить панель">Представление</h2>
+              <button type="button" aria-label="Закрыть представление" title="Закрыть панель «Представление»"
+                onClick={closePresentation}>×</button>
+            </header>
+            <div class="source-presentation-body">
+              <div class="source-presentation-options" role="group" aria-label="Отображение поля">
+                <label class="source-toolbar-option" title="Показывать распределение выбранной величины цветом.">
+                  <input type="checkbox" aria-label="Карта" checked={effectiveColorMap()} disabled={props.movieBusy}
+                    onChange={event => changeColorMap(event.currentTarget.checked)} /> Карта
+                </label>
+                <label class="source-toolbar-option" title="Одинаковая длина векторов; цвет соответствует исходному модулю">
+                  <input type="checkbox" aria-label="Нормализовать вектора" checked={normalizeVectors()}
+                    disabled={!hasVectors() || props.movieBusy}
+                    onChange={event => changeNormalizeVectors(event.currentTarget.checked)} /> Нормализовать вектора
+                </label>
+                <label class="source-toolbar-option" title={globalRanges().available ? "Общие пределы за весь расчёт из HDF5." : globalRanges().reason}>
+                  <input type="checkbox" aria-label="Общий минимакс" checked={effectiveGlobalMinMax()}
+                    disabled={props.movieBusy || !globalRanges().available}
+                    onChange={event => !props.movieBusy && globalRanges().available
+                      && setGlobalMinMax(event.currentTarget.checked)} /> Общий минимакс
+                </label>
+              </div>
+              <fieldset class="source-graphs-group">
+                <legend>
+                  <label class="source-toolbar-option" title="Оставить геометрию и включённые поверхности графиков; скрыть расчётные векторы, карты и векторные линии."><input type="checkbox" checked={graphsOnly()} disabled={graphBlocked()}
+                    onChange={event => setGraphsOnly(event.currentTarget.checked)} /> Только графики</label>
+                </legend>
+                <div class="source-graphs-header">
+                  <div class="source-graphs-controls">
+                    <div class="source-area-graph-row">
+                      <label class="source-toolbar-option" title="Показать над видимыми площадками поверхности выбранной величины областей: X — красная, Y — зелёная, Z — синяя. Снятие флажка скрывает поверхности."><input type="checkbox" checked={areaGraphs()} disabled={graphBlocked()}
+                        onChange={event => {
+                          if (event.currentTarget.checked && regionsQuantity() === "none") setRegionsQuantity(props.task.metadata.HS ? "Bs" : "As");
+                          setAreaGraphs(event.currentTarget.checked);
+                        }} /> Графики над площадками</label>
+                      <Show when={areaGraphs() && QUANTITIES[regionsQuantity()]?.components === 3}>
+                        <div class="source-graph-components" role="group" aria-label="Компоненты графиков над площадками">
+                          <For each={["X", "Y", "Z"]}>{(axis, index) =>
+                            <label class="source-toolbar-option" title={`Показать компоненту ${axis} над всеми видимыми площадками`}>
+                              <input type="checkbox" aria-label={`Компонента ${axis} над площадками`} checked={areaGraphComponents()[index()]} disabled={graphBlocked()}
+                                onChange={event => setAreaGraphComponent(index(), event.currentTarget.checked)} /> {axis}
+                            </label>
+                          }</For>
+                        </div>
+                      </Show>
+                    </div>
+                    <div class="source-slice-actions">
+                      <label class="source-toolbar-option" title="Показать или скрыть все добавленные срезы. Скрытие сохраняет строки таблицы и выбранные дискреты."><input type="checkbox" checked={sliceGraphs()} disabled={graphBlocked()}
+                        onChange={event => setSliceGraphs(event.currentTarget.checked)} /> Срезы в элементах</label>
+                      <button type="button" aria-expanded={addingSlice()} disabled={graphBlocked() || !props.task?.elements?.length}
+                        title="Добавить график среза: выберите элемент, наведите на направление для предпросмотра и нажмите на плоскость. Создаётся центральный слой; номер дискрета меняется в таблице. Повторное нажатие закрывает выбор."
+                        onClick={() => { setAddingSlice(!addingSlice()); setDirectionMenu(null); setPreviewSlice(null);
+                          setAddElement(selectedSlice()?.recordIndex ?? Math.max(0, props.task.elements.findIndex(r => props.elements.includes(r.id)))); }}>Добавить</button>
+                      <button type="button" disabled={graphBlocked() || !selectedSlice()} onClick={deleteSlice}
+                        title="Удалить выбранную строку таблицы и её график во всех симметричных образах. Сначала выберите строку щелчком; элемент и файлы результатов сохраняются.">Удалить</button>
+                    </div>
+                  </div>
+                  <aside class="source-graphs-reminder" aria-label="Напоминание о графиках" lang="ru">
+                    <p>Текущие настройки и наборы графиков автосохраняются для следующих сессий.</p>
+                    <p>Используйте выпадающее меню над поверхностью 2D графика для добавления 1D графиков.</p>
+                  </aside>
+                </div>
+                <Show when={addingSlice()}>
+                  <div class="source-slice-add">
+                    <label>Элемент <select aria-label="Элемент для среза" value={addElement()}
+                      title="Элемент для нового среза: порядковый номер и имя из списка элементов."
+                      onChange={event => { setAddElement(Number(event.currentTarget.value)); setPreviewSlice(null); }}>
+                      <For each={props.task.elements}>{record => <option value={record.recordIndex}>№{record.id} · {record.name}</option>}</For>
+                    </select></label>
+                    <DirectionChoices recordIndex={addElement()} choose={addSlice} />
+                  </div>
+                </Show>
+                <div class="source-slice-scroll">
+                  <table class="source-slice-table" aria-label="Графики срезов элементов">
+                    <thead><tr><th title="Имя элемента из исходных данных; только для чтения.">Имя элемента</th>
+                      <th title="Порядковый номер элемента в списке; только для чтения.">Номер</th>
+                      <th title="Срез поперёк выбранного направления DV; в скобках число дискретов этого направления.">Направление среза</th>
+                      <th title="Номер слоя ЭО в выбранном направлении, от 1 до числа дискретов.">Дискрет</th>
+                      <th title="Глобальная компонента вектора X, Y или Z; для скалярной величины выбор не требуется.">Компонента</th></tr></thead>
+                    <tbody><For each={graphSlices().map(s => s.id)}>{id => {
+                      const slice = () => graphSlices().find(s => s.id === id);
+                      return <tr classList={{ selected: activeSlice() === id }}
+                      aria-selected={activeSlice() === id} tabIndex="0" title="Щёлкните для выделения среза и подсветки его элемента в 3D."
+                      onClick={event => { if (!graphBlocked()) { setActiveSlice(id); if (!event.target.closest(".source-slice-direction")) { setDirectionMenu(null); setPreviewSlice(null); } } }}
+                      onFocusIn={event => { if (!graphBlocked()) {
+                        if (activeSlice() !== id || !event.target.closest(".source-slice-direction")) { setDirectionMenu(null); setPreviewSlice(null); }
+                        setActiveSlice(id);
+                      } }}>
+                      <td title={`Имя элемента: ${props.task.elements[slice().recordIndex]?.name}`}>{props.task.elements[slice().recordIndex]?.name}</td>
+                      <td title="Порядковый номер элемента в списке; только для чтения.">{props.task.elements[slice().recordIndex]?.id}</td>
+                      <td><button type="button" class="source-slice-direction" aria-haspopup="menu" aria-expanded={directionMenu() === id}
+                        title="Выбрать направление среза с предпросмотром. В скобках — число дискретов; при смене направления выбирается центральный слой."
+                        disabled={graphBlocked()} onClick={() => { setDirectionMenu(directionMenu() === id ? null : id); setAddingSlice(false); setPreviewSlice(null); }}>
+                        {sliceLabel(slice().recordIndex, slice().direction)}</button>
+                      </td>
+                      <td><input type="number" class="source-slice-discrete" aria-label={`Дискрет среза ${id}`}
+                        min="1" max={sliceCount(slice().recordIndex, slice().direction)} step="1" value={slice().discrete} disabled={graphBlocked()}
+                        title={`Слой от 1 до ${sliceCount(slice().recordIndex, slice().direction)}. Плоскость проходит через центры ЭО слоя; изменение номера сразу перемещает срез.`}
+                        onInput={event => changeSlice(id, { discrete: event.currentTarget.valueAsNumber })}
+                        onBlur={event => { event.currentTarget.value = String(slice().discrete); }}
+                        onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.value = String(slice().discrete); } }} />
+                      </td>
+                      <td title={sliceScalar(slice()) ? "Выбрана скалярная величина: компоненты X, Y, Z неприменимы." : "Выбрать глобальную компоненту вектора для этой поверхности."}>
+                        <select aria-label={`Компонента среза ${id}`} value={slice().component} disabled={graphBlocked() || sliceScalar(slice())}
+                        onChange={event => changeSlice(id, { component: Number(event.currentTarget.value) })}>
+                        <For each={["X", "Y", "Z"]}>{(name, index) => <option value={index()}>{name}</option>}</For>
+                      </select></td>
+                    </tr>; }}</For></tbody>
+                  </table>
+                </div>
+                <Show when={directionMenu() !== null && selectedSlice()}>
+                  <DirectionChoices recordIndex={selectedSlice().recordIndex} slice={selectedSlice()} choose={direction => changeSlice(directionMenu(), { direction })} />
+                </Show>
+                <Show when={graphBusy()}><span role="status">Построение поверхностей…</span></Show>
+                <Show when={graphError()}><span class="source-graph-error" role="alert">{graphError()}</span></Show>
+                <Show when={!graphReady()}><span role="status">Загрузка настроек графиков…</span></Show>
+              </fieldset>
+            </div>
+          </section>
+        </Show>
       </div>
       <Show when={areaGraphs() || sliceGraphs()}>
         <Graph1DCollection entries={graphProfiles()} results={profileResults()} active={activeProfile()} expanded={expandedProfile()}

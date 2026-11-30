@@ -75,7 +75,8 @@
   background: #3b4651;
 }
 
-.source-toolbar-menu-panel {
+.source-toolbar-menu-panel,
+.source-presentation-panel {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -94,8 +95,7 @@
   font-size: 12px;
 }
 
-.source-toolbar-option,
-.source-presentation-panel > label {
+.source-toolbar-option {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -142,7 +142,7 @@
 }
 
 .source-line-method select,
-.source-graphs-panel button {
+.source-presentation-panel button {
   min-width: 0;
   max-width: 100%;
   border: 1px solid #697683;
@@ -153,17 +153,35 @@
   font: inherit;
 }
 
-.source-graphs-panel {
-  left: 0;
-  right: auto;
-  min-width: min(640px, 85vw);
-  max-width: min(640px, 85vw);
-  max-height: min(560px, 70vh);
-  overflow: auto;
+.source-presentation-panel {
+  top: 8px;
+  z-index: 8;
+  width: min(590px, calc(100% - 16px));
+  min-width: 0;
+  max-width: none;
+  max-height: calc(100% - 16px);
+  grid-template-rows: auto minmax(0, 1fr);
+  container-type: inline-size;
 }
-
-.source-graphs-header { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px; }
+.source-presentation-heading { display: flex; gap: 6px; }
+.source-presentation-heading h2 { display: flex; align-items: center; flex: 1; margin: 0; }
+.source-presentation-panel.is-dragging .geometry-overlay-drag-handle { cursor: grabbing; }
+.source-presentation-heading button { width: 26px; padding: 0; font-size: 17px; cursor: pointer; }
+.source-presentation-body { display: grid; gap: 6px; min-height: 0; overflow: auto; }
+.source-presentation-options, .source-graphs-group {
+  min-width: 0; margin: 0; padding: 4px 8px;
+  border: 1px solid #53606d; border-radius: 3px;
+}
+.source-presentation-options { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; }
+.source-graphs-group { display: grid; gap: 7px; padding-bottom: 8px; }
+.source-graphs-group legend { padding: 0 4px; }
+.source-graphs-header { display: grid; grid-template-columns: minmax(0, 1fr) 32%; gap: 10px; }
 .source-graphs-controls { display: grid; align-content: start; gap: 6px; }
+.source-area-graph-row, .source-graph-components, .source-slice-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
+.source-graph-components { flex-wrap: nowrap; }
+.source-graph-components label { gap: 2px; }
 .source-graphs-reminder {
   min-width: 0; padding: 6px 8px; border: 1px solid #697683;
   background: #303943; color: #edf2f7; font-size: 11px; line-height: 1.2;
@@ -172,10 +190,13 @@
 }
 .source-graphs-reminder p { margin: 0; }
 
- .source-slice-actions { display: flex; align-items: center; gap: 6px; }
+@container (max-width: 475px) {
+  .source-graphs-header { grid-template-columns: minmax(0, 1fr); }
+}
+
 .source-slice-actions button { padding: 4px 7px; }
 .source-graph-error { color: #ffd091; white-space: normal; }
-.source-slice-scroll { max-height: 230px; overflow-y: auto; }
+.source-slice-scroll { min-width: 0; max-height: 230px; overflow: auto; }
 .source-slice-table { color: #edf2f7; width: 100%; border-collapse: collapse; font-size: 12px; }
 .source-slice-table th { position: sticky; top: 0; background: #252d35; z-index: 1; text-align: left; font-weight: normal; }
 .source-slice-table th, .source-slice-table td { color: #edf2f7; padding: 5px 4px; border-bottom: 1px solid #56626e; }
@@ -190,8 +211,8 @@
 .source-slice-add select { flex: 1; min-width: 0; }
 .source-slice-directions { display: grid; gap: 4px; }
 .source-slice-directions button { padding: 5px 8px; text-align: left; }
-.source-graphs-panel button:hover, .source-slice-directions button:focus-visible { background: #3b5369; }
-.source-graphs-panel button:disabled { opacity: .45; }
+.source-presentation-panel button:hover, .source-slice-directions button:focus-visible { background: #3b5369; }
+.source-presentation-panel button:disabled { opacity: .45; }
 
 .source-line-row {
   display: grid;

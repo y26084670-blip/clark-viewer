@@ -98,12 +98,15 @@ try {
   assert.ok(lightingPixels.graph.every(p => p[0] > 30 && p[0] < 255 && p[0] > p[1] && p[0] > p[2]), JSON.stringify(lightingPixels));
   await writeFile(path.join(out, 'surface-lighting-pixels.json'), JSON.stringify(lightingPixels, null, 2));
   pass("Real WebGL graph shader increases slope contrast while retaining red hue and a visible shaded side");
-  const scene = () => page.evaluate(() => graphScene.snapshot()), graphs = page.locator(".source-graphs-panel");
-  const closeMenus = () => page.locator(".task-info-bar").click();
+  const scene = () => page.evaluate(() => graphScene.snapshot());
+  const presentationButton = page.getByRole("button", { name: "Представление", exact: true });
+  const graphs = page.getByRole("dialog", { name: "Представление", exact: true });
   const open = async () => {
-    if (await graphs.isVisible()) return;
-    if (!await page.locator(".source-presentation-panel").isVisible()) await page.getByRole("button", { name: "Представление", exact: true }).click();
-    await page.getByRole("button", { name: "Графики", exact: true }).click();
+    if (!await graphs.isVisible()) await presentationButton.click();
+  };
+  const closeMenus = async () => {
+    if (await graphs.isVisible()) await graphs.getByRole("button", { name: "Закрыть представление" }).click();
+    await page.locator(".task-info-bar").click();
   };
   const waitGraphs = () => page.waitForFunction(() => !graphUI.busy() && !graphUI.error());
   const toolbar = page.locator(".sources-fields-toolbar");
@@ -174,8 +177,35 @@ try {
   await closeMenus();
   pass("Symmetries contains only four display switches; periodic images hide and return");
 
-  await page.getByRole("button",{name:"Представление",exact:true}).click();
-  assert.equal(await page.locator(".source-presentation-panel > :last-child").innerText(),"Графики");
+  await open();
+  assert.equal(await graphs.getByRole("button", { name: "Графики", exact: true }).count(), 0);
+  assert.deepEqual(await graphs.getByRole("group", { name: "Отображение поля" }).locator("label").allInnerTexts(),
+    ["Карта", "Нормализовать вектора", "Общий минимакс"]);
+  const graphGroup = graphs.getByRole("group", { name: "Только графики", exact: true });
+  assert.equal(await graphGroup.locator("legend").getByRole("checkbox", { name: "Только графики" }).count(), 1);
+  assert.ok(await graphGroup.getByRole("table", { name: "Графики срезов элементов" }).isVisible());
+  const originalPanel = await graphs.boundingBox(), grip = await graphs.getByRole("heading", { name: "Представление" }).boundingBox();
+  const initialCamera = (await scene()).camera;
+  await page.mouse.move(grip.x + 15, grip.y + 10);
+  await page.mouse.down(); await page.mouse.move(grip.x + 125, grip.y + 80, { steps: 5 }); await page.mouse.up();
+  const movedPanel = await graphs.boundingBox();
+  assert.ok(Math.abs(movedPanel.x - originalPanel.x - 110) <= 1 && Math.abs(movedPanel.y - originalPanel.y - 70) <= 1);
+  assert.deepEqual((await scene()).camera, initialCamera);
+  await page.locator(".three-geometry-viewport canvas").click({ position: { x: 15, y: 120 } });
+  assert.deepEqual(await graphs.boundingBox(), movedPanel);
+  await presentationButton.click(); await graphs.waitFor({ state: "hidden" });
+  await open(); assert.deepEqual(await graphs.boundingBox(), movedPanel);
+  await graphs.getByRole("button", { name: "Закрыть представление" }).click();
+  assert.equal(await presentationButton.evaluate(button => button === document.activeElement), true);
+  await open();
+  await graphs.getByRole("button", { name: "Добавить", exact: true }).click();
+  await graphs.getByRole("menuitem").first().focus();
+  await page.keyboard.press("Escape");
+  assert.ok(await graphs.isVisible());
+  assert.equal(await graphs.getByRole("menuitem").count(), 0);
+  await page.keyboard.press("Escape"); await graphs.waitFor({ state: "hidden" });
+  await open();
+  pass("Presentation opens both groups in one click, drags without moving the camera and stays open while using the scene");
   await page.getByRole("checkbox",{name:"Карта",exact:true}).check(); await closeMenus();
   await page.waitForFunction(()=>document.querySelectorAll(".geometry-scalar-legend").length===2);
   const legendPanel=page.locator(".geometry-scalar-legends");
@@ -199,7 +229,7 @@ try {
   const movedLegend=await legendPanel.boundingBox(); assert.equal(movedLegend.height,legendBox.height);assert.ok(movedLegend.x<legendBox.x && movedLegend.y<legendBox.y);
   assert.equal(await legendPanel.evaluate(el=>el.style.bottom),"auto");
   await page.mouse.move(400,400);assert.deepEqual(await legendPanel.boundingBox(),movedLegend);
-  await page.getByRole("button",{name:"Представление",exact:true}).click();await page.getByRole("checkbox",{name:"Карта",exact:true}).uncheck();await closeMenus();
+  await open();await page.getByRole("checkbox",{name:"Карта",exact:true}).uncheck();await closeMenus();
   pass("Colour legends start at bottom right and grow upward in both viewport and captured frame; dragging retains panel height and releases the pointer");
 
   await open();
@@ -233,6 +263,20 @@ try {
 
   await open(); await graphs.getByRole("checkbox", { name: "Графики над площадками", exact: true }).check();
   await page.waitForFunction(() => graphScene.snapshot().meshes.length === 3); await waitGraphs();
+  const layout = await graphGroup.evaluate(group => {
+    const labels = Array.from(group.querySelectorAll(".source-area-graph-row label"));
+    return {
+      names: labels.map(label => label.textContent.trim()),
+      row: labels.map(label => label.getBoundingClientRect().toJSON()),
+      reminder: group.querySelector("aside").getBoundingClientRect().toJSON(),
+      width: group.getBoundingClientRect().width,
+    };
+  });
+  assert.deepEqual(layout.names, ["Графики над площадками", "X", "Y", "Z"]);
+  layout.row.slice(1).forEach((axis, i) => {
+    assert.ok(axis.left >= layout.row[i].right && Math.abs(axis.top - layout.row[0].top) <= 1, JSON.stringify(layout));
+  });
+  assert.ok(layout.reminder.left >= layout.row.at(-1).right && layout.reminder.width < layout.width / 3);
   const rgb = (await scene()).meshes; assert.deepEqual(rgb.map(m => m.color), ["ff0000", "00ff00", "0000ff"]); assert.ok(rgb.every(m => m.lit && !m.palette));
   assert.ok(rgb.every(m => m.lighting === "result-graph-shape-lighting-v1"));
   await page.screenshot({ path: path.join(out, "graph-surface-lighting.png"), fullPage: true });
@@ -279,7 +323,7 @@ try {
   await page.evaluate(()=>graphFixture.setTime(0));await waitGraphs();
   await page.waitForFunction(factor=>graphScene.snapshot().meshes[0].factor===factor,cycleFactor);
   assert.deepEqual((await scene()).camera,cycleCamera);
-  await page.getByRole("button",{name:"Представление",exact:true}).click();
+  await open();
   const commonMinMax=page.getByRole("checkbox",{name:"Общий минимакс",exact:true});
   assert.equal(await commonMinMax.isEnabled(),true);assert.equal(await commonMinMax.isChecked(),true);
   const readsBeforeMinMax=await page.evaluate(()=>graphFixture.reads.length);
@@ -522,7 +566,7 @@ try {
   await page.getByRole("button", { name: "Элементы", exact: true }).click(); await page.getByRole("radio", { name: /Потери на токи проводимости/ }).check();
   await open(); await waitGraphs(); assert.equal(await graphs.locator("tbody select").isDisabled(), true);
   assert.equal(await page.evaluate(() => graphUI.results().find(g => g.kind === "slice").components), 1);
-  await page.getByRole("button", { name: "Представление", exact: true }).click();
+  await open();
   const scalarMap = page.getByRole("checkbox", { name: "Карта", exact: true });
   assert.equal(await scalarMap.isDisabled(),false); await scalarMap.check(); await scalarMap.uncheck();
   assert.equal(await scalarMap.isChecked(),false);
@@ -530,7 +574,7 @@ try {
   pass("One table row selects its highlighted element; Delete removes that row and scalar quantities disable component selection");
 
   await graphs.getByRole("checkbox", { name: "Срезы в элементах", exact: true }).uncheck();
-  await page.evaluate(() => graphFixture.setMounted(false)); await page.waitForFunction(() => !document.querySelector(".source-graphs-panel"));
+  await page.evaluate(() => graphFixture.setMounted(false)); await graphs.waitFor({ state: "detached" });
   await page.evaluate(() => graphFixture.setMounted(true)); await page.waitForFunction(() => graphScene.ready()); await open();
   assert.equal(await graphs.locator("tbody tr").count(), 1); assert.equal(await graphs.getByRole("checkbox", { name: "Срезы в элементах", exact: true }).isChecked(), false);
   await graphs.getByRole("checkbox", { name: "Срезы в элементах", exact: true }).check(); await waitGraphs();
@@ -603,7 +647,16 @@ try {
   const textColor = await graphs.locator("tbody td").first().evaluate(element => getComputedStyle(element).color);
   assert.equal(textColor, "rgb(237, 242, 247)");
   await page.screenshot({ path: path.join(out, "panel.png"), fullPage: true });
-  pass("The graph panel fits 1440px and the slice table has its own vertical scroll");
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.waitForFunction(() => {
+    const panel = document.querySelector(".source-presentation-panel");
+    const bounds = panel.parentElement.getBoundingClientRect(), box = panel.getBoundingClientRect();
+    return box.left >= bounds.left && box.top >= bounds.top && box.right <= bounds.right && box.bottom <= bounds.bottom;
+  });
+  await graphs.getByRole("button", { name: "Закрыть представление" }).click();
+  assert.equal(await presentationButton.getAttribute("aria-expanded"), "false");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  pass("The floating panel stays inside the resized scene at 1440px and 960px; the slice table scrolls independently");
   await closeMenus();
   await size.evaluate(el=>{el.value="0.5";el.dispatchEvent(new Event("input",{bubbles:true}));});
   await page.getByRole("button", { name: "Общие опции отображения", exact: true }).click();

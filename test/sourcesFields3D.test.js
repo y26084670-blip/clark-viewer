@@ -293,7 +293,7 @@ test("field method selector keeps the same seeds and tolerance, validates choice
 
 test("compact 3D toolbar exposes requested menus and fixed streamline settings",()=>{
   const source=readFileSync(new URL("../src/tabs/SourcesFields3D.jsx",import.meta.url),"utf8");
-  for(const label of ["Элементы","Области","Симметрии","Представление","Векторные линии","Графики"]) assert.ok(source.includes(label),label);
+  for(const label of ["Элементы","Области","Симметрии","Представление","Векторные линии","Графики над площадками"]) assert.ok(source.includes(label),label);
   assert.match(source,/RESULT_LAYER_QUANTITY_LABELS\[key\].*QUANTITIES\[key\]\?\.unit/s);
   assert.doesNotMatch(source,/Допуск, % шага сетки|Цвет по модулю|Стереть линию/);
   assert.ok(source.includes("Удалить линию №"));
@@ -308,7 +308,8 @@ test("compact 3D toolbar buttons expose concise explanatory tooltips",()=>{
     "Настроить карту, нормализацию и минимакс",
     "Настроить метод и толщину, выбрать или удалить векторные линии",
     "Выбрать метод построения векторных линий",
-    "Открыть панель графиков",
+    "Перетащить панель",
+    "Закрыть панель «Представление»",
   ]) assert.ok(source.includes(text),text);
 });
 

@@ -1,7 +1,7 @@
 import { createGeometryViewSetting } from "../services/visualization/geometryViewSettings.js";
 import { installGeometryOverlayDrag } from "../services/visualization/geometryOverlayDrag.js";
 import { ProtocolCheck } from "../components/protocol/ProtocolCheck.jsx";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { installSourcesFieldsKeyboard } from "../services/sourcesFieldsKeyboard.js";
 import { ObjectList } from "../components/ObjectList.jsx";
 import { ELEMENT_SELECTION_PRESETS, selectElementPreset } from "../services/elementSelectionPresets.js";
@@ -29,6 +29,26 @@ import "./SourcesFields3D.css";
 const streamlineSessions = new WeakMap();
 const cameraSessions = new WeakMap();
 const graphSessions = new WeakMap();
+
+function PresentationHelp() {
+  const tooltipId = createUniqueId();
+  const [dismissed, setDismissed] = createSignal(false);
+  return <span class="source-presentation-help" onPointerEnter={() => setDismissed(false)}>
+    <button type="button" aria-label="Справка о графиках" aria-describedby={tooltipId}
+      onFocus={() => setDismissed(false)} onClick={() => setDismissed(false)}
+      onKeyDown={event => {
+        if (event.key === "Escape" && !dismissed()) {
+          event.preventDefault();
+          event.stopPropagation();
+          setDismissed(true);
+        }
+      }}>?</button>
+    <span id={tooltipId} role="tooltip" class="source-presentation-tooltip" hidden={dismissed()}>
+      <span>Текущие настройки и наборы графиков автосохраняются для следующих сессий.</span>
+      <span>Используйте выпадающее меню над поверхностью 2D графика для добавления 1D графиков.</span>
+    </span>
+  </span>;
+}
 
 export function SourcesFields3D(props) {
   const cameraState = () => props.task && cameraSessions.get(props.task);
@@ -556,8 +576,9 @@ export function SourcesFields3D(props) {
                 event.currentTarget.focus({ preventScroll: true });
               } else closePresentation();
             }}>
-            <header class="source-presentation-heading">
+            <header class="geometry-scale-header source-presentation-heading">
               <h2 class="geometry-overlay-drag-handle" title="Перетащить панель">Представление</h2>
+              <PresentationHelp />
               <button type="button" aria-label="Закрыть представление" title="Закрыть панель «Представление»"
                 onClick={closePresentation}>×</button>
             </header>
@@ -582,42 +603,36 @@ export function SourcesFields3D(props) {
               <fieldset class="source-graphs-group">
                 <legend>
                   <label class="source-toolbar-option" title="Оставить геометрию и включённые поверхности графиков; скрыть расчётные векторы, карты и векторные линии."><input type="checkbox" checked={graphsOnly()} disabled={graphBlocked()}
-                    onChange={event => setGraphsOnly(event.currentTarget.checked)} /> Только графики</label>
+                    onChange={event => setGraphsOnly(event.currentTarget.checked)} /> Только графики над площадками областей и сечениями элементов</label>
                 </legend>
-                <div class="source-graphs-header">
-                  <div class="source-graphs-controls">
-                    <div class="source-area-graph-row">
-                      <label class="source-toolbar-option" title="Показать над видимыми площадками поверхности выбранной величины областей: X — красная, Y — зелёная, Z — синяя. Снятие флажка скрывает поверхности."><input type="checkbox" checked={areaGraphs()} disabled={graphBlocked()}
-                        onChange={event => {
-                          if (event.currentTarget.checked && regionsQuantity() === "none") setRegionsQuantity(props.task.metadata.HS ? "Bs" : "As");
-                          setAreaGraphs(event.currentTarget.checked);
-                        }} /> Графики над площадками</label>
-                      <Show when={areaGraphs() && QUANTITIES[regionsQuantity()]?.components === 3}>
-                        <div class="source-graph-components" role="group" aria-label="Компоненты графиков над площадками">
-                          <For each={["X", "Y", "Z"]}>{(axis, index) =>
-                            <label class="source-toolbar-option" title={`Показать компоненту ${axis} над всеми видимыми площадками`}>
-                              <input type="checkbox" aria-label={`Компонента ${axis} над площадками`} checked={areaGraphComponents()[index()]} disabled={graphBlocked()}
-                                onChange={event => setAreaGraphComponent(index(), event.currentTarget.checked)} /> {axis}
-                            </label>
-                          }</For>
-                        </div>
-                      </Show>
-                    </div>
-                    <div class="source-slice-actions">
-                      <label class="source-toolbar-option" title="Показать или скрыть все добавленные срезы. Скрытие сохраняет строки таблицы и выбранные дискреты."><input type="checkbox" checked={sliceGraphs()} disabled={graphBlocked()}
-                        onChange={event => setSliceGraphs(event.currentTarget.checked)} /> Срезы в элементах</label>
-                      <button type="button" aria-expanded={addingSlice()} disabled={graphBlocked() || !props.task?.elements?.length}
-                        title="Добавить график среза: выберите элемент, наведите на направление для предпросмотра и нажмите на плоскость. Создаётся центральный слой; номер дискрета меняется в таблице. Повторное нажатие закрывает выбор."
-                        onClick={() => { setAddingSlice(!addingSlice()); setDirectionMenu(null); setPreviewSlice(null);
-                          setAddElement(selectedSlice()?.recordIndex ?? Math.max(0, props.task.elements.findIndex(r => props.elements.includes(r.id)))); }}>Добавить</button>
-                      <button type="button" disabled={graphBlocked() || !selectedSlice()} onClick={deleteSlice}
-                        title="Удалить выбранную строку таблицы и её график во всех симметричных образах. Сначала выберите строку щелчком; элемент и файлы результатов сохраняются.">Удалить</button>
-                    </div>
+                <div class="source-graphs-controls">
+                  <div class="source-area-graph-row">
+                    <label class="source-toolbar-option" title="Показать над видимыми площадками поверхности выбранной величины областей: X — красная, Y — зелёная, Z — синяя. Снятие флажка скрывает поверхности."><input type="checkbox" checked={areaGraphs()} disabled={graphBlocked()}
+                      onChange={event => {
+                        if (event.currentTarget.checked && regionsQuantity() === "none") setRegionsQuantity(props.task.metadata.HS ? "Bs" : "As");
+                        setAreaGraphs(event.currentTarget.checked);
+                      }} /> Графики над площадками</label>
+                    <Show when={areaGraphs() && QUANTITIES[regionsQuantity()]?.components === 3}>
+                      <div class="source-graph-components" role="group" aria-label="Компоненты графиков над площадками">
+                        <For each={["X", "Y", "Z"]}>{(axis, index) =>
+                          <label class="source-toolbar-option" title={`Показать компоненту ${axis} над всеми видимыми площадками`}>
+                            <input type="checkbox" aria-label={`Компонента ${axis} над площадками`} checked={areaGraphComponents()[index()]} disabled={graphBlocked()}
+                              onChange={event => setAreaGraphComponent(index(), event.currentTarget.checked)} /> {axis}
+                          </label>
+                        }</For>
+                      </div>
+                    </Show>
                   </div>
-                  <aside class="source-graphs-reminder" aria-label="Напоминание о графиках" lang="ru">
-                    <p>Текущие настройки и наборы графиков автосохраняются для следующих сессий.</p>
-                    <p>Используйте выпадающее меню над поверхностью 2D графика для добавления 1D графиков.</p>
-                  </aside>
+                  <div class="source-slice-actions">
+                    <label class="source-toolbar-option" title="Показать или скрыть все добавленные срезы. Скрытие сохраняет строки таблицы и выбранные дискреты."><input type="checkbox" checked={sliceGraphs()} disabled={graphBlocked()}
+                      onChange={event => setSliceGraphs(event.currentTarget.checked)} /> Срезы в элементах</label>
+                    <button type="button" aria-expanded={addingSlice()} disabled={graphBlocked() || !props.task?.elements?.length}
+                      title="Добавить график среза: выберите элемент, наведите на направление для предпросмотра и нажмите на плоскость. Создаётся центральный слой; номер дискрета меняется в таблице. Повторное нажатие закрывает выбор."
+                      onClick={() => { setAddingSlice(!addingSlice()); setDirectionMenu(null); setPreviewSlice(null);
+                        setAddElement(selectedSlice()?.recordIndex ?? Math.max(0, props.task.elements.findIndex(r => props.elements.includes(r.id)))); }}>Добавить</button>
+                    <button type="button" disabled={graphBlocked() || !selectedSlice()} onClick={deleteSlice}
+                      title="Удалить выбранную строку таблицы и её график во всех симметричных образах. Сначала выберите строку щелчком; элемент и файлы результатов сохраняются.">Удалить</button>
+                  </div>
                 </div>
                 <Show when={addingSlice()}>
                   <div class="source-slice-add">

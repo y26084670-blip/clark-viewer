@@ -75,8 +75,7 @@
   background: #3b4651;
 }
 
-.source-toolbar-menu-panel,
-.source-presentation-panel {
+.source-toolbar-menu-panel {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -154,47 +153,60 @@
 }
 
 .source-presentation-panel {
+  position: absolute;
   top: 8px;
+  left: 0;
   z-index: 8;
+  display: grid;
+  gap: 8px;
   width: min(590px, calc(100% - 16px));
-  min-width: 0;
-  max-width: none;
   max-height: calc(100% - 16px);
   grid-template-rows: auto minmax(0, 1fr);
   container-type: inline-size;
+  color: #edf2f7;
+  font-size: 12px;
+  pointer-events: none;
 }
-.source-presentation-heading { display: flex; gap: 6px; }
-.source-presentation-heading h2 { display: flex; align-items: center; flex: 1; margin: 0; }
+.source-presentation-heading { position: relative; z-index: 2; flex-wrap: nowrap; pointer-events: auto; }
+.source-presentation-heading h2 { margin: 0; }
 .source-presentation-panel.is-dragging .geometry-overlay-drag-handle { cursor: grabbing; }
-.source-presentation-heading button { width: 26px; padding: 0; font-size: 17px; cursor: pointer; }
-.source-presentation-body { display: grid; gap: 6px; min-height: 0; overflow: auto; }
-.source-presentation-options, .source-graphs-group {
-  min-width: 0; margin: 0; padding: 4px 8px;
+.source-presentation-heading button {
+  display: grid; place-items: center; width: 18px; height: 18px; min-height: 0;
+  padding: 0; font-size: 13px; font-weight: 600; line-height: 1;
+}
+.source-presentation-help { position: relative; display: inline-flex; }
+.source-presentation-tooltip {
+  display: none; position: absolute; top: 100%; right: 0;
+  width: min(320px, calc(100cqi - 40px)); padding: 6px 8px;
+  border: 1px solid #697683; border-radius: 3px;
+  background: #252d35; color: #edf2f7; line-height: 1.35; overflow-wrap: anywhere;
+}
+.source-presentation-help:is(:hover, :focus-within) .source-presentation-tooltip:not([hidden]) {
+  display: grid; gap: 4px;
+}
+.source-presentation-body {
+  display: grid; gap: 2px; min-height: 0; min-width: 0; overflow: auto; pointer-events: auto;
+  padding: 2px 4px 4px; border: 1px solid #697683; border-radius: 3px;
+  background: rgba(27, 34, 41, .95);
+}
+.source-presentation-options {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px;
+  padding: 0 5px; color: #ffdc55;
+}
+.source-presentation-body input[type="checkbox"] { flex: none; margin: 0; }
+.source-graphs-group {
+  display: grid; gap: 3px; min-width: 0; margin: 0; padding: 1px 5px 3px;
   border: 1px solid #53606d; border-radius: 3px;
 }
-.source-presentation-options { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; }
-.source-graphs-group { display: grid; gap: 7px; padding-bottom: 8px; }
-.source-graphs-group legend { padding: 0 4px; }
-.source-graphs-header { display: grid; grid-template-columns: minmax(0, 1fr) 32%; gap: 10px; }
-.source-graphs-controls { display: grid; align-content: start; gap: 6px; }
-.source-area-graph-row, .source-graph-components, .source-slice-actions {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+.source-graphs-group legend { max-width: 100%; padding: 0 3px; }
+.source-graphs-group legend label { white-space: normal; }
+.source-graphs-controls, .source-area-graph-row, .source-graph-components, .source-slice-actions {
+  display: flex; align-items: center; gap: 4px;
 }
-.source-graph-components { flex-wrap: nowrap; }
+.source-graphs-controls { flex-wrap: wrap; gap: 3px 12px; }
+.source-area-graph-row, .source-slice-actions { flex-wrap: wrap; }
 .source-graph-components label { gap: 2px; }
-.source-graphs-reminder {
-  min-width: 0; padding: 6px 8px; border: 1px solid #697683;
-  background: #303943; color: #edf2f7; font-size: 11px; line-height: 1.2;
-  display: flex; flex-direction: column; justify-content: center; gap: 4px;
-  text-align: justify; hyphens: auto; overflow-wrap: break-word;
-}
-.source-graphs-reminder p { margin: 0; }
-
-@container (max-width: 475px) {
-  .source-graphs-header { grid-template-columns: minmax(0, 1fr); }
-}
-
-.source-slice-actions button { padding: 4px 7px; }
+.source-slice-actions button { min-height: 22px; padding: 2px 5px; }
 .source-graph-error { color: #ffd091; white-space: normal; }
 .source-slice-scroll { min-width: 0; max-height: 230px; overflow: auto; }
 .source-slice-table { color: #edf2f7; width: 100%; border-collapse: collapse; font-size: 12px; }

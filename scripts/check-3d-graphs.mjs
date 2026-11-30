@@ -179,10 +179,29 @@ try {
 
   await open();
   assert.equal(await graphs.getByRole("button", { name: "Графики", exact: true }).count(), 0);
-  assert.deepEqual(await graphs.getByRole("group", { name: "Отображение поля" }).locator("label").allInnerTexts(),
-    ["Карта", "Нормализовать вектора", "Общий минимакс"]);
-  const graphGroup = graphs.getByRole("group", { name: "Только графики", exact: true });
-  assert.equal(await graphGroup.locator("legend").getByRole("checkbox", { name: "Только графики" }).count(), 1);
+  const fieldLabels = graphs.getByRole("group", { name: "Отображение поля" }).locator("label");
+  assert.deepEqual(await fieldLabels.allInnerTexts(), ["Карта", "Нормализовать вектора", "Общий минимакс"]);
+  assert.ok(await fieldLabels.evaluateAll(labels => labels.every(label => getComputedStyle(label).color === "rgb(255, 220, 85)")));
+  const graphHelp = graphs.getByRole("button", { name: "Справка о графиках" });
+  const helpText = graphs.locator('[role="tooltip"]');
+  const helpBounds = await graphs.boundingBox();
+  assert.equal(await helpText.isVisible(), false);
+  assert.equal(await graphHelp.getAttribute("aria-describedby"), await helpText.getAttribute("id"));
+  await graphHelp.hover(); await helpText.waitFor();
+  assert.deepEqual(await helpText.locator("span").allTextContents(), [
+    "Текущие настройки и наборы графиков автосохраняются для следующих сессий.",
+    "Используйте выпадающее меню над поверхностью 2D графика для добавления 1D графиков.",
+  ]);
+  assert.deepEqual(await graphs.boundingBox(), helpBounds);
+  await helpText.hover(); assert.ok(await helpText.isVisible());
+  await graphs.getByRole("heading", { name: "Представление" }).hover();
+  await helpText.waitFor({ state: "hidden" });
+  await graphHelp.focus(); await helpText.waitFor();
+  await page.keyboard.press("Escape"); await helpText.waitFor({ state: "hidden" });
+  assert.ok(await graphs.isVisible());
+  const onlyGraphsLabel = "Только графики над площадками областей и сечениями элементов";
+  const graphGroup = graphs.getByRole("group", { name: onlyGraphsLabel, exact: true });
+  assert.equal(await graphGroup.locator("legend").getByRole("checkbox", { name: onlyGraphsLabel }).count(), 1);
   assert.ok(await graphGroup.getByRole("table", { name: "Графики срезов элементов" }).isVisible());
   const originalPanel = await graphs.boundingBox(), grip = await graphs.getByRole("heading", { name: "Представление" }).boundingBox();
   const initialCamera = (await scene()).camera;
@@ -206,9 +225,26 @@ try {
   await page.keyboard.press("Escape"); await graphs.waitFor({ state: "hidden" });
   await open();
   pass("Presentation opens both groups in one click, drags without moving the camera and stays open while using the scene");
-  await page.getByRole("checkbox",{name:"Карта",exact:true}).check(); await closeMenus();
+  await page.getByRole("checkbox",{name:"Карта",exact:true}).check();
   await page.waitForFunction(()=>document.querySelectorAll(".geometry-scalar-legend").length===2);
   const legendPanel=page.locator(".geometry-scalar-legends");
+  const scaleHeading = await legendPanel.locator(".geometry-scale-header").boundingBox();
+  const headingLayout = await graphs.evaluate(panel => {
+    const header = panel.querySelector("header"), buttons = Array.from(header.querySelectorAll("button"));
+    const box = header.getBoundingClientRect();
+    return {
+      height: box.height,
+      gap: panel.querySelector(".source-presentation-body").getBoundingClientRect().top - box.bottom,
+      buttons: buttons.map(b => b.textContent.trim()),
+      outlined: buttons.every(b => parseFloat(getComputedStyle(b).borderLeftWidth) > 0),
+      shadow: getComputedStyle(panel).boxShadow,
+    };
+  });
+  assert.ok(Math.abs(headingLayout.height - scaleHeading.height) <= 1, JSON.stringify(headingLayout));
+  assert.ok(headingLayout.gap > 0 && headingLayout.outlined);
+  assert.deepEqual(headingLayout.buttons, ["?", "×"]); assert.equal(headingLayout.shadow, "none");
+  pass(`Detached ${headingLayout.height}px title matches Color scales; yellow field labels and hover/keyboard help take no extra space`);
+  await closeMenus();
   const legendBox=await legendPanel.boundingBox(), viewBox=await page.locator(".three-geometry-viewport").boundingBox();
   assert.ok(Math.abs(viewBox.y+viewBox.height-legendBox.y-legendBox.height-10)<2);
   assert.ok(Math.abs(viewBox.x+viewBox.width-legendBox.x-legendBox.width-10)<2);
@@ -233,12 +269,12 @@ try {
   pass("Colour legends start at bottom right and grow upward in both viewport and captured frame; dragging retains panel height and releases the pointer");
 
   await open();
-  for (const label of ["Только графики", "Графики над площадками", "Срезы в элементах"]) assert.equal(await graphs.getByRole("checkbox", { name: label, exact: true }).isChecked(), false);
+  for (const label of [onlyGraphsLabel, "Графики над площадками", "Срезы в элементах"]) assert.equal(await graphs.getByRole("checkbox", { name: label, exact: true }).isChecked(), false);
   for (const label of ["Изменить", "Построить", "Повернуть"]) assert.equal(await graphs.getByRole("button", { name: label, exact: true }).count(), 0);
   assert.equal(await graphs.locator('input[type="color"]').count(), 0);
   assert.equal(await page.getByRole("button", { name: "Показ", exact: true }).count(), 0);
   await page.waitForFunction(() => graphScene.snapshot().layers > 0);
-  await graphs.getByRole("checkbox", { name: "Только графики", exact: true }).check(); await page.waitForFunction(() => graphScene.snapshot().layers === 0);
+  await graphs.getByRole("checkbox", { name: onlyGraphsLabel, exact: true }).check(); await page.waitForFunction(() => graphScene.snapshot().layers === 0);
   pass("New graph controls start unchecked; obsolete controls are absent and Only graphs suppresses result layers");
 
   const size = page.getByRole("slider", { name: "Размер представления", exact: true });
@@ -263,20 +299,26 @@ try {
 
   await open(); await graphs.getByRole("checkbox", { name: "Графики над площадками", exact: true }).check();
   await page.waitForFunction(() => graphScene.snapshot().meshes.length === 3); await waitGraphs();
-  const layout = await graphGroup.evaluate(group => {
-    const labels = Array.from(group.querySelectorAll(".source-area-graph-row label"));
-    return {
-      names: labels.map(label => label.textContent.trim()),
-      row: labels.map(label => label.getBoundingClientRect().toJSON()),
-      reminder: group.querySelector("aside").getBoundingClientRect().toJSON(),
-      width: group.getBoundingClientRect().width,
-    };
-  });
-  assert.deepEqual(layout.names, ["Графики над площадками", "X", "Y", "Z"]);
-  layout.row.slice(1).forEach((axis, i) => {
-    assert.ok(axis.left >= layout.row[i].right && Math.abs(axis.top - layout.row[0].top) <= 1, JSON.stringify(layout));
-  });
-  assert.ok(layout.reminder.left >= layout.row.at(-1).right && layout.reminder.width < layout.width / 3);
+  for (const width of [1100, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 1080 });
+    const layout = await graphGroup.evaluate(group => {
+      const controls = group.querySelector(".source-graphs-controls");
+      const items = Array.from(controls.querySelectorAll("label, button"));
+      return {
+        names: items.map(item => item.textContent.trim()),
+        row: items.map(item => item.getBoundingClientRect().toJSON()),
+        tableGap: group.querySelector("table").getBoundingClientRect().top - controls.getBoundingClientRect().bottom,
+      };
+    });
+    assert.deepEqual(layout.names, ["Графики над площадками", "X", "Y", "Z", "Срезы в элементах", "Добавить", "Удалить"]);
+    layout.row.slice(1).forEach((item, i) => {
+      const centerY = box => box.y + box.height / 2;
+      assert.ok(item.left >= layout.row[i].right && Math.abs(centerY(item) - centerY(layout.row[0])) <= 1, JSON.stringify({ width, layout }));
+    });
+    assert.ok(layout.tableGap >= 0 && layout.tableGap <= 6, JSON.stringify({ width, layout }));
+  }
+  const tableOffset = await graphs.evaluate(panel => panel.querySelector("table").getBoundingClientRect().top - panel.getBoundingClientRect().top);
+  pass(`Area components and slice actions share one row at 1100–1920px; table starts ${Math.round(tableOffset)}px below the panel top`);
   const rgb = (await scene()).meshes; assert.deepEqual(rgb.map(m => m.color), ["ff0000", "00ff00", "0000ff"]); assert.ok(rgb.every(m => m.lit && !m.palette));
   assert.ok(rgb.every(m => m.lighting === "result-graph-shape-lighting-v1"));
   await page.screenshot({ path: path.join(out, "graph-surface-lighting.png"), fullPage: true });
@@ -675,7 +717,7 @@ try {
   assert.equal(await page.evaluate(()=>graphUI.profiles().length),savedSettings.profiles.length);
   assert.deepEqual(await page.evaluate(()=>graphUI.slices()),savedSettings.slices);
   await open();
-  for (const label of ["Только графики", "Графики над площадками", "Срезы в элементах"]) assert.equal(await graphs.getByRole("checkbox",{name:label,exact:true}).isChecked(),false);
+  for (const label of [onlyGraphsLabel, "Графики над площадками", "Срезы в элементах"]) assert.equal(await graphs.getByRole("checkbox",{name:label,exact:true}).isChecked(),false);
   assert.equal(await graphs.locator("tbody tr").count(),savedSettings.slices.length);
   await page.waitForFunction(()=>graphScene.snapshot().meshes.every(mesh=>!mesh.visible) && graphScene.snapshot().layers>0);
   await graphs.getByRole("checkbox",{name:"Графики над площадками",exact:true}).check();
@@ -693,7 +735,7 @@ try {
   await open();
   await graphs.getByRole("checkbox",{name:"Графики над площадками",exact:true}).uncheck();
   assert.equal(await collection.count(),0);
-  await graphs.getByRole("checkbox",{name:"Только графики",exact:true}).check();
+  await graphs.getByRole("checkbox",{name:onlyGraphsLabel,exact:true}).check();
   assert.equal(await collection.count(),0);
   assert.equal(await page.evaluate(()=>graphUI.profiles().length),savedSettings.profiles.length);
   await graphs.getByRole("checkbox",{name:"Срезы в элементах",exact:true}).check();

@@ -22,8 +22,9 @@ export function ActionRecordingPreview(props) {
   function seek(t) { video.pause(); setTime(t); video.currentTime = t / 1000; }
   function chooseMode(value) { video.pause(); setMode(value); }
   function add(mark) {
-    const id = ++nextId;
-    setMarks(list => [...list, { ...mark, id, from: Math.min(time(), length - 1), to: length }]); select(id);
+    const id = ++nextId, from = Math.min(time(), length - 1);
+    if (time() === length) seek(from);
+    setMarks(list => [...list, { ...mark, id, from, to: length }]); select(id);
   }
   function remove(id) { setMarks(list => list.filter(m => m.id !== id)); if (selected() === id) select(null); }
   function move(mark) { setMarks(list => list.map(m => m.id === mark.id ? mark : m)); }
@@ -52,7 +53,7 @@ export function ActionRecordingPreview(props) {
       const handle = window.showSaveFilePicker && await window.showSaveFilePicker({
         suggestedName: target, types: [{ description: "Видео WebM", accept: { "video/webm": [".webm"] } }],
       });
-      if (handle && (!handle.name.startsWith("USER_") || !handle.name.toLowerCase().endsWith(".webm")))
+      if (handle && handle.name !== actionFilename(handle.name.slice(5, -5)))
         throw new Error("Сохраните файл с префиксом USER_ и расширением .webm.");
       const blob = await exportActionClip(clip, url, crop(), marks(), abort.signal, setProgress);
       abort.signal.throwIfAborted();

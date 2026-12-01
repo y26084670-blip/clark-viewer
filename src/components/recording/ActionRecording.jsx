@@ -39,7 +39,7 @@ export function ActionRecording(props) {
         if (!disposed) setClip(result);
       },
     });
-    props.bind({ start, beforeTabChange: () => capture.stop() });
+    props.bind({ start, beforeTabChange: capture.beforeTabChange });
     let escapeHeld = false;
     const escape = e => {
       if (e.key !== "Escape" || (phase() !== "recording" && !(escapeHeld && e.repeat))) return;

@@ -18,12 +18,21 @@ try {
   page.setDefaultTimeout(20000);
   await page.addInitScript(native => {
     window.pickerCalls = 0;
-    window.cancelFilePicker = () => Object.defineProperty(window, "showSaveFilePicker", { configurable: true, value: async () => {
+    window.cancelFilePicker = () => Object.defineProperty(window, "showSaveFilePicker", { configurable: true, writable: true, value: async () => {
       throw new DOMException("cancel", "AbortError");
     } });
-    window.useDownload = () => Object.defineProperty(window, "showSaveFilePicker", { configurable: true, value: undefined });
+    window.useDownload = () => Object.defineProperty(window, "showSaveFilePicker", { configurable: true, writable: true, value: undefined });
     window.useDownload();
-    if (native) return;
+    if (native) {
+      const acquire = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getDisplayMedia = async options => {
+        window.pickerCalls++;
+        const stream = await acquire(options);
+        [window.lastTrack] = stream.getVideoTracks();
+        return stream;
+      };
+      return;
+    }
     let handle;
     const devices = navigator.mediaDevices;
     devices.setCaptureHandleConfig = config => { handle = config.handle; };
@@ -122,17 +131,30 @@ try {
   await button("Стоп · Esc").waitFor(); await page.waitForTimeout(400);
   await button("Рабочие точки").click(); await review.waitFor(); await inReview("Отмена").click();
   await button("Завершить сеанс").click();
-  if (!native) {
-    assert.equal(await page.evaluate(() => window.pickerCalls),1);
-    assert.equal(await page.evaluate(() => window.lastTrack.readyState),"ended");
-  }
+  assert.equal(await page.evaluate(() => window.pickerCalls),1);
+  assert.equal(await page.evaluate(() => window.lastTrack.readyState),"ended");
   assert.equal(await button("Рабочие точки").getAttribute("aria-current"),"page");
-  await start(); await page.waitForTimeout(450); await page.keyboard.press("Escape"); await review.waitFor();
-  if (!native) {
-    assert.equal(await page.evaluate(() => window.pickerCalls),2);
-    assert.equal(await page.evaluate(() => window.lastTrack.readyState),"ended");
-  }
-  await inReview("Отмена").click();
+  await start();
+  await button("О программе").click();
+  const about = page.getByRole("dialog", { name: "О программе E3D Viewer" });
+  await about.getByRole("button", { name:"Маркер", exact:true }).click();
+  await line(about.getByLabel("Рисование поверх Viewer"), [.42,.41], [.5,.41]);
+  await page.waitForTimeout(350); await page.keyboard.press("Escape"); await review.waitFor();
+  assert.ok(await about.isVisible());
+  assert.equal(await page.evaluate(() => window.pickerCalls),2);
+  assert.equal(await page.evaluate(() => window.lastTrack.readyState),"ended");
+  await review.getByRole("textbox").fill("Окно");
+  await page.evaluate(() => { window.showSaveFilePicker = async options => {
+    const dir = await navigator.storage.getDirectory();
+    return dir.getFileHandle(options.suggestedName, {create:true});
+  }; });
+  await inReview("Сохранить WebM").click(); await review.waitFor({state:"hidden"});
+  assert.ok(await page.evaluate(async () => {
+    const dir = await navigator.storage.getDirectory();
+    const file = await (await dir.getFileHandle("USER_Окно.webm")).getFile();
+    return file.size > 200 && (new DataView(await file.slice(0,4).arrayBuffer())).getUint32(0) === 0x1a45dfa3;
+  }));
+  await about.getByRole("button", {name:"Закрыть",exact:true}).click();
   assert.deepEqual(failures,[]);
   console.log(`OK · ${native ? "browser tab" : "test pattern"} · ${source.join("×")} → ${actual.w}×${actual.h} · ${duration.toFixed(3)} s · yellow pixels ${actual.yellow.join("/")} · session reuse, new permission and cancellation`);
 } finally { await browser?.close(); await server.close(); }

@@ -60,8 +60,8 @@ export default function App() {
   const [active, setActiveTab] = createSignal(0), [task, setTask] = createSignal(null), [path, setPath] = createSignal("");
   function setActive(index) {
     if (index === active()) return;
-    actionRecording?.beforeTabChange();
-    setActiveTab(index);
+    if (actionRecording) actionRecording.beforeTabChange(() => setActiveTab(index));
+    else setActiveTab(index);
   }
   const [time, setTime] = createSignal(0), [elements, setElements] = createSignal([]), [regions, setRegions] = createSignal([]);
   // A hidden 3D tab keeps its last input and GPU resources until its task is replaced.

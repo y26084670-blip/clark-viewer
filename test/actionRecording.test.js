@@ -56,6 +56,16 @@ test("series retains the authorized track between files and releases it on expli
   controller.endSession(); await tick(); assert.equal(calls.tracks[1].stops, 1);
 });
 
+test("switching tabs waits for the last native frame while a series keeps sharing", async () => {
+  const { calls, controller, keep } = fakeBrowser();
+  keep(true); await controller.start(); let active = 0;
+  controller.beforeTabChange(() => { active = 1; });
+  controller.beforeTabChange(() => { active = 2; });
+  assert.equal(active, 0); assert.equal(calls.tracks[0].stops, 0);
+  await tick(); assert.equal(active, 2); assert.equal(calls.clips.length, 1);
+  controller.dispose();
+});
+
 test("a late browser picker after a tab change is discarded even if a new request has started", async () => {
   const { calls, source, controller } = fakeBrowser();
   const select = source.acquire, first = await select();

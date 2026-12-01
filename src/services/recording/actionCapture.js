@@ -32,7 +32,7 @@ export function startWebmRecorder(stream, Recorder = globalThis.MediaRecorder) {
 
 export function createActionCapture({ source, makeRecorder = startWebmRecorder, clock = () => performance.now(),
   keepSession, onState, onSharing, onClip, onError }) {
-  let phase = "idle", generation = 0, stream, track, recording, startedAt, elapsed, disposed = false;
+  let phase = "idle", generation = 0, stream, track, recording, startedAt, elapsed, nextTab, disposed = false;
   function state(next) { if (next !== phase) { phase = next; onState(next); } }
   function release() {
     if (!stream) return;
@@ -55,6 +55,16 @@ export function createActionCapture({ source, makeRecorder = startWebmRecorder, 
       state("finishing");
       if (recording.state !== "inactive") recording.stop();
       if (!keepSession()) release();
+    }
+  }
+  function beforeTabChange(change) {
+    // Wait for the final native frame even when a series keeps the shared track open.
+    if (recording && (phase === "recording" || phase === "finishing")) {
+      nextTab = change;
+      stop();
+    } else {
+      stop();
+      change();
     }
   }
   function endSession() {
@@ -87,6 +97,7 @@ export function createActionCapture({ source, makeRecorder = startWebmRecorder, 
         if (disposed || version !== generation) return;
         const durationMs = elapsed ?? Math.max(1, Math.round(clock() - startedAt));
         recording = null;
+        const change = nextTab; nextTab = null; change?.();
         if (!keepSession() || failure || track?.readyState === "ended") release();
         state("finishing");
         try {
@@ -114,10 +125,10 @@ export function createActionCapture({ source, makeRecorder = startWebmRecorder, 
     }
   }
   return {
-    start, stop, endSession,
+    start, stop, endSession, beforeTabChange,
     closeReview() { if (phase === "review") state("idle"); },
     dispose() {
-      disposed = true; generation++;
+      disposed = true; generation++; nextTab = null;
       if (recording?.state === "recording") recording.stop();
       release();
     },

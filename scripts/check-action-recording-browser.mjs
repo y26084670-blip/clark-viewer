@@ -18,7 +18,8 @@ try {
   page.setDefaultTimeout(20000);
   await page.addInitScript(native => {
     window.pickerCalls = 0;
-    window.cancelFilePicker = () => Object.defineProperty(window, "showSaveFilePicker", { configurable: true, writable: true, value: async () => {
+    window.cancelFilePicker = () => Object.defineProperty(window, "showSaveFilePicker", { configurable: true, writable: true, value: async options => {
+      window.saveOptions = options;
       throw new DOMException("cancel", "AbortError");
     } });
     window.useDownload = () => Object.defineProperty(window, "showSaveFilePicker", { configurable: true, writable: true, value: undefined });
@@ -55,11 +56,35 @@ try {
       return stream;
     };
   }, native);
+  await page.route("**/clark-editor/cloud-examples.json", route => route.fulfill({ json: {
+    version: 1, baseUrl: "examples/", entries: [{ path: "clark.cloud", type: "directory" }],
+    catalogs: [{ directory: "clark.cloud", name: "clark.cloud_cloud" }],
+  } }));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}${base}`);
   const button = name => page.getByRole("button", { name, exact: true });
+  const tab = name => page.getByRole("navigation", { name: "Вкладки просмотра" }).getByRole("button", { name, exact: true });
   const review = page.getByRole("dialog", { name: "Сохранить запись действий" });
   const inReview = name => review.getByRole("button", { name, exact: true });
-  await page.locator(".task-disk-dialog[open]").getByRole("button", { name: "Закрыть" }).click();
+  await page.evaluate(async () => {
+    const disk = await navigator.storage.getDirectory();
+    window.catalogA = await disk.getDirectoryHandle("clark.a", { create: true });
+    window.catalogB = await disk.getDirectoryHandle("clark.b", { create: true });
+    window.showDirectoryPicker = async () => disk;
+  });
+  const diskDialog = page.getByRole("dialog", { name: "Доступ к проектам" });
+  await diskDialog.getByRole("button", { name: "Выбрать диск с проектами" }).click();
+  await diskDialog.getByRole("button", { name: "Продолжить" }).click();
+  async function selectCatalog(name) {
+    await page.getByLabel("Каталоги с проектами", { exact: true }).selectOption(name);
+    await page.waitForFunction(value => {
+      const menu = document.getElementById("projectCatalog");
+      return menu.value === value && !menu.disabled;
+    }, name);
+  }
+  async function equalWidths(group) {
+    const widths = await group.getByRole("button").evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().width));
+    assert.ok(widths.length > 1 && Math.max(...widths) - Math.min(...widths) < 1, JSON.stringify(widths));
+  }
   async function start() {
     await page.getByRole("button", { name: /^Инструменты/ }).click();
     await page.getByRole("menuitem", { name: "Записать действия", exact: true }).click();
@@ -71,11 +96,13 @@ try {
     await page.mouse.down(); await page.mouse.move(rect.x + rect.width * to[0], rect.y + rect.height * to[1], { steps: 8 }); await page.mouse.up();
   }
   await start();
+  await equalWidths(page.getByRole("group", { name: "Запись действий", exact: true }));
+  await selectCatalog("clark.b");
   await button("Маркер").click();
   const live = page.getByLabel("Рисование поверх Viewer");
-  await line(live, [.31, .49], [.53, .49]);
+  await line(live, [.31, .73], [.53, .73]);
   assert.ok(await live.evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(v => v)));
-  await button("Ластик").click(); await line(live, [.40, .49], [.4, .49]);
+  await button("Ластик").click(); await line(live, [.40, .73], [.4, .73]);
   assert.equal(await live.evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(v => v)), false);
   await button("Управление").click();
   await page.getByLabel("Серия", { exact: true }).check();
@@ -90,15 +117,25 @@ try {
   await page.evaluate(() => window.cancelFilePicker());
   await inReview("Сохранить WebM").click();
   await inReview("Сохранить WebM").waitFor(); assert.ok(await review.isVisible());
+  assert.ok(await page.evaluate(() => window.saveOptions.startIn.isSameEntry(window.catalogB)));
   await page.evaluate(() => window.useDownload());
   const source = await review.locator("video").evaluate(v => [v.videoWidth, v.videoHeight]);
+  await equalWidths(review.getByRole("group", { name: "Правка записи" }));
+  await equalWidths(review.locator(".viewer-movie-actions"));
+  assert.ok(await inReview("Сдвинуть пометку").isDisabled());
   await inReview("Маркер").click();
   const ink = review.getByLabel("Пометки и рамка кадрирования");
-  await line(ink, [.35,.50], [.61,.50]);
+  await line(ink, [.35,.57], [.61,.57]);
+  await inReview("Сдвинуть пометку").click(); await line(ink, [.48,.57], [.48,.50]);
   await review.getByLabel("С, с", {exact:true}).fill("0.2"); await review.getByLabel("С, с", {exact:true}).press("Tab");
   await review.getByLabel("До, с", {exact:true}).fill("0.7"); await review.getByLabel("До, с", {exact:true}).press("Tab");
-  await inReview("Кадрировать").click(); await line(ink,[.25,.25],[.75,.75]);
-  const dimensions = await review.locator(".action-tools span").innerText();
+  await inReview("Кадрировать").click();
+  const output = review.getByLabel("Размер сохраняемого кадра");
+  assert.equal(await output.innerText(), source.join(" × "));
+  await line(ink,[.1,.1],[.5,.5]); await inReview("Сбросить рамку").click();
+  assert.equal(await output.innerText(), source.join(" × "));
+  await line(ink,[.25,.25],[.75,.75]);
+  const dimensions = await output.innerText();
   const [width,height] = dimensions.split("×").map(Number);
   assert.ok(Math.abs(width-source[0]/2) <= 3 && Math.abs(height-source[1]/2) <= 3);
   const downloading = page.waitForEvent("download", { timeout: 120000 });
@@ -127,14 +164,42 @@ try {
   },bytes.toString("base64"));
   assert.deepEqual([actual.w,actual.h],[width,height]); assert.ok(Math.abs(actual.duration-duration) < .02);
   assert.ok(actual.yellow[1] > Math.max(actual.yellow[0],actual.yellow[2])+15, JSON.stringify(actual));
-  await button("Следующий фрагмент").click();
-  await button("Стоп · Esc").waitFor(); await page.waitForTimeout(400);
-  await button("Рабочие точки").click(); await review.waitFor(); await inReview("Отмена").click();
+  await equalWidths(page.getByRole("group", { name: "Сеанс захвата" }));
+  await selectCatalog("cloud:clark.cloud");
+  // Sample a screen pixel tied to the active tab at both ends of a single native recording.
+  if (native) await page.addStyleTag({ content: `
+    body::after { content: ""; position: fixed; top: 180px; left: 18px; width: 42px; height: 42px; background: #d01010; pointer-events: none; z-index: 20; }
+    body:has(.tabs-header button:nth-child(3)[aria-current="page"])::after { background: #1020dc; }` });
+  await button("Следующий фрагмент").click(); await button("Стоп · Esc").waitFor();
+  await page.waitForTimeout(600); await tab("Рабочие точки").click();
+  assert.equal(await tab("Рабочие точки").getAttribute("aria-current"), "page");
+  assert.ok(await button("Стоп · Esc").isVisible() && !await review.isVisible());
+  await page.waitForTimeout(600); await page.keyboard.press("Escape"); await review.waitFor();
+  if (native) {
+    await page.waitForFunction(() => Number.isFinite(document.querySelector(".action-review video")?.duration));
+    const pixels = await review.locator("video").evaluate(async video => {
+      const canvas = document.createElement("canvas"); canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true }), colors = [];
+      for (const t of [.2, video.duration - .2]) {
+        await new Promise(resolve => { video.onseeked = resolve; video.currentTime = t; });
+        ctx.drawImage(video, 39 * video.videoWidth / 1280, 201 * video.videoHeight / 800, 1, 1, 0, 0, 1, 1);
+        colors.push([...ctx.getImageData(0,0,1,1).data]);
+      }
+      return colors;
+    });
+    assert.ok(pixels[0][0] > pixels[0][2] + 90 && pixels[1][2] > pixels[1][0] + 90, JSON.stringify(pixels));
+  }
+  await page.evaluate(() => window.cancelFilePicker());
+  await inReview("Сохранить WebM").click();
+  assert.ok(await page.evaluate(() => !("startIn" in window.saveOptions)));
+  await inReview("Отмена").click();
   await button("Завершить сеанс").click();
   assert.equal(await page.evaluate(() => window.pickerCalls),1);
   assert.equal(await page.evaluate(() => window.lastTrack.readyState),"ended");
-  assert.equal(await button("Рабочие точки").getAttribute("aria-current"),"page");
+  await tab("Выбор задания").click(); await selectCatalog("clark.a");
   await start();
+  await tab("Поле на линиях").click(); await tab("Графики").click();
+  assert.ok(await button("Стоп · Esc").isVisible() && !await review.isVisible());
   await button("О программе").click();
   const about = page.getByRole("dialog", { name: "О программе E3D Viewer" });
   await about.getByRole("button", { name:"Маркер", exact:true }).click();
@@ -145,16 +210,14 @@ try {
   assert.equal(await page.evaluate(() => window.lastTrack.readyState),"ended");
   await review.getByRole("textbox").fill("Окно");
   await page.evaluate(() => { window.showSaveFilePicker = async options => {
-    const dir = await navigator.storage.getDirectory();
-    return dir.getFileHandle(options.suggestedName, {create:true});
+    return options.startIn.getFileHandle(options.suggestedName, {create:true});
   }; });
   await inReview("Сохранить WebM").click(); await review.waitFor({state:"hidden"});
   assert.ok(await page.evaluate(async () => {
-    const dir = await navigator.storage.getDirectory();
-    const file = await (await dir.getFileHandle("USER_Окно.webm")).getFile();
+    const file = await (await window.catalogA.getFileHandle("USER_Окно.webm")).getFile();
     return file.size > 200 && (new DataView(await file.slice(0,4).arrayBuffer())).getUint32(0) === 0x1a45dfa3;
   }));
   await about.getByRole("button", {name:"Закрыть",exact:true}).click();
   assert.deepEqual(failures,[]);
-  console.log(`OK · ${native ? "browser tab" : "test pattern"} · ${source.join("×")} → ${actual.w}×${actual.h} · ${duration.toFixed(3)} s · yellow pixels ${actual.yellow.join("/")} · session reuse, new permission and cancellation`);
+  console.log(`OK · ${native ? "browser tab" : "test pattern"} · ${source.join("×")} → ${actual.w}×${actual.h} · yellow pixels ${actual.yellow.join("/")} · uninterrupted navigation, selected project catalog, equal buttons, session reuse and cancellation`);
 } finally { await browser?.close(); await server.close(); }

@@ -359,7 +359,7 @@ export function ViewerToolsMenu(props) {
           <button ref={menuItem} type="button" role="menuitem" disabled={selectionTab()} aria-disabled={selectionTab() || !props.eligible}
             title="анимационные или статические картинки результатов для загруженного задания" onClick={openSetup}>Создать moview</button>
           <button ref={recordMenuItem} type="button" role="menuitem" disabled={["requesting", "finishing", "review"].includes(props.actionPhase)}
-            title="Записать работу с текущей вкладкой Viewer вместе с открытыми панелями. Esc открывает предпросмотр и сохранение WebM."
+            title="Записать работу с Viewer, включая переходы между его вкладками и открытие панелей. Esc завершает запись и открывает предпросмотр WebM."
             onClick={() => { closeMenu(); props.onRecordActions?.(trigger); }}>{props.actionPhase === "recording" ? "Завершить запись" : "Записать действия"}</button>
           <button ref={taskProtocolMenuItem} type="button" role="menuitem" disabled={!canEditProtocol()}
             title="Создание или редактирование html протокола с результатами, предварительно отобранными с помощью опции 'в протокол' для задания, выделенного в списке"

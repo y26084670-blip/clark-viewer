@@ -3,7 +3,13 @@ import { movieTimestamp } from "../../services/movie/movieFilename.js";
 import { actionFilename, clamp, exportActionClip, pixelCrop } from "../../services/recording/actionVideo.js";
 import { StrokeLayer } from "./StrokeLayer.jsx";
 
-const modes = [["control", "Просмотр"], ["marker", "Маркер"], ["move", "Переместить"], ["eraser", "Ластик"], ["crop", "Кадрировать"]];
+const modes = [
+  ["control", "Просмотр", "Просмотреть запись и выбрать момент на шкале"],
+  ["marker", "Маркер", "Нарисовать пометку на кадре и задать интервал её показа"],
+  ["move", "Сдвинуть пометку", "Перетащить штрих, добавленный в предпросмотре, на новое место для всего интервала его показа"],
+  ["eraser", "Ластик", "Удалить штрих, добавленный в предпросмотре"],
+  ["crop", "Кадрировать", "Выделить прямоугольную область для всех кадров сохраняемого видео"],
+];
 const seconds = ms => (ms / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 
 export function ActionRecordingPreview(props) {
@@ -50,7 +56,9 @@ export function ActionRecordingPreview(props) {
     let writer;
     try {
       // Open the native picker in this click, before waiting for any encoding.
+      const directory = props.catalogRoot;
       const handle = window.showSaveFilePicker && await window.showSaveFilePicker({
+        ...(directory?.kind === "directory" && !directory.cloud ? { startIn: directory } : {}),
         suggestedName: target, types: [{ description: "Видео WebM", accept: { "video/webm": [".webm"] } }],
       });
       if (handle && handle.name !== actionFilename(handle.name.slice(5, -5)))
@@ -105,10 +113,22 @@ export function ActionRecordingPreview(props) {
         <output>{seconds(time())} / {seconds(length)} с</output>
       </div>
       <div class="action-tools" role="group" aria-label="Правка записи">
-        <For each={modes}>{([key, label]) => <button type="button" disabled={!size()} aria-pressed={mode() === key} onClick={() => chooseMode(key)}>{label}</button>}</For>
-        <Show when={crop()}><button type="button" onClick={() => setCrop(null)}>Сбросить рамку</button>
-          <span>{output()?.w} × {output()?.h}</span></Show>
+        <For each={modes}>{([key, label, title]) => <button type="button" title={title}
+          disabled={!size() || ((key === "move" || key === "eraser") && !visible().length)}
+          aria-pressed={mode() === key} onClick={() => chooseMode(key)}>{label}</button>}</For>
       </div>
+      <Show when={mode() === "crop"}>
+        <p class="viewer-movie-note">Обведите мышью область, которую нужно оставить во всём ролике. Рамку можно перетащить за середину или изменить за угол.</p>
+      </Show>
+      <Show when={mode() === "move"}>
+        <p class="viewer-movie-note">Перетащите пометку мышью. Её положение изменится на всём интервале показа.</p>
+      </Show>
+      <Show when={size() && (mode() === "crop" || crop())}>
+        <div class="action-crop-info">
+          <span>Размер сохраняемого кадра <output aria-label="Размер сохраняемого кадра">{output().w} × {output().h}</output> пикс.</span>
+          <Show when={crop()}><button type="button" onClick={() => setCrop(null)}>Сбросить рамку</button></Show>
+        </div>
+      </Show>
       <Show when={marks().length}>
         <div class="action-mark-times">
           <label>Пометка <select value={selected() ?? ""} onChange={e => { video.pause(); select(Number(e.currentTarget.value)); }}>

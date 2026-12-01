@@ -39,7 +39,7 @@ export function ActionRecording(props) {
         if (!disposed) setClip(result);
       },
     });
-    props.bind({ start, beforeTabChange: capture.beforeTabChange });
+    props.bind({ start });
     let escapeHeld = false;
     const escape = e => {
       if (e.key !== "Escape" || (phase() !== "recording" && !(escapeHeld && e.repeat))) return;
@@ -90,14 +90,14 @@ export function ActionRecording(props) {
       </div>
     </Portal></Show>
     <Show when={phase() === "idle" && sharing()}><Portal mount={props.toolbarSlot()}>
-      <div class="action-live-bar" role="group" aria-label="Сеанс захвата">
+      <div class="action-live-bar action-session-bar" role="group" aria-label="Сеанс захвата">
         <span>Захват активен</span><button type="button" onClick={() => start()}>Следующий фрагмент</button>
         <button type="button" onClick={() => capture.endSession()}>Завершить сеанс</button>
       </div>
     </Portal></Show>
     <Show when={phase() === "finishing"}><Portal><div class="action-notice" role="status">Подготовка записи…</div></Portal></Show>
     <Show when={phase() === "review" && clip()} keyed>{result => <Portal>
-      <ActionRecordingPreview clip={result} sharing={sharing()} onEndSession={() => capture.endSession()} onClose={reviewClosed} />
+      <ActionRecordingPreview clip={result} catalogRoot={props.catalogRoot} sharing={sharing()} onEndSession={() => capture.endSession()} onClose={reviewClosed} />
     </Portal>}</Show>
     <Show when={error()}><Portal><div class="action-notice" role="alert">{error()}
       <button type="button" onClick={() => setError("")}>Закрыть</button></div></Portal></Show>

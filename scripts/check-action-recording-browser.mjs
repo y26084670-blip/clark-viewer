@@ -97,7 +97,8 @@ try {
     await page.mouse.down(); await page.mouse.move(rect.x + rect.width * to[0], rect.y + rect.height * to[1], { steps: 8 }); await page.mouse.up();
   }
   await start();
-  assert.equal(await liveControls.locator(":scope > :is(button, label)").count(), 5);
+  assert.deepEqual(await liveControls.getByRole("button").allTextContents(), ["Управление", "Маркер", "Ластик", "Стоп · Esc"]);
+  assert.equal(await liveControls.getByRole("checkbox").count(), 0);
   await equalWidths(liveControls);
   await selectCatalog("clark.b");
   await button("Маркер").click();
@@ -107,7 +108,6 @@ try {
   await button("Ластик").click(); await line(live, [.40, .73], [.4, .73]);
   assert.equal(await live.evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(v => v)), false);
   await button("Управление").click();
-  await page.getByLabel("Серия", { exact: true }).check();
   await page.waitForTimeout(1000);
   await page.keyboard.press("Escape"); await review.waitFor();
   await page.waitForFunction(() => Number.isFinite(document.querySelector(".action-review video")?.duration));
@@ -166,13 +166,13 @@ try {
   },bytes.toString("base64"));
   assert.deepEqual([actual.w,actual.h],[width,height]); assert.ok(Math.abs(actual.duration-duration) < .02);
   assert.ok(actual.yellow[1] > Math.max(actual.yellow[0],actual.yellow[2])+15, JSON.stringify(actual));
-  await equalWidths(page.getByRole("group", { name: "Сеанс захвата" }));
+  assert.equal(await page.evaluate(() => window.lastTrack.readyState), "ended");
   await selectCatalog("cloud:clark.cloud");
   // Sample a screen pixel tied to the active tab at both ends of a single native recording.
   if (native) await page.addStyleTag({ content: `
     body::after { content: ""; position: fixed; top: 180px; left: 18px; width: 42px; height: 42px; background: #d01010; pointer-events: none; z-index: 20; }
     body:has(.tabs-header button:nth-child(3)[aria-current="page"])::after { background: #1020dc; }` });
-  await button("Следующий фрагмент").click(); await button("Стоп · Esc").waitFor();
+  await start();
   await page.waitForTimeout(600); await tab("Рабочие точки").click();
   assert.equal(await tab("Рабочие точки").getAttribute("aria-current"), "page");
   await equalWidths(liveControls);
@@ -196,8 +196,7 @@ try {
   await inReview("Сохранить WebM").click();
   assert.ok(await page.evaluate(() => !("startIn" in window.saveOptions)));
   await inReview("Отмена").click();
-  await button("Завершить сеанс").click();
-  assert.equal(await page.evaluate(() => window.pickerCalls),1);
+  assert.equal(await page.evaluate(() => window.pickerCalls),2);
   assert.equal(await page.evaluate(() => window.lastTrack.readyState),"ended");
   await tab("Выбор задания").click(); await selectCatalog("clark.a");
   await start();
@@ -209,9 +208,22 @@ try {
   await equalWidths(about.getByRole("group", { name: "Запись действий", exact: true }));
   await about.getByRole("button", { name:"Маркер", exact:true }).click();
   await line(about.getByLabel("Рисование поверх Viewer"), [.42,.41], [.5,.41]);
+  await about.getByRole("button", { name:"Управление", exact:true }).click();
+  await about.getByRole("button", { name:"Маркер", exact:true }).click();
+  await about.getByRole("button", { name:"Закрыть", exact:true }).click();
+  await about.waitFor({ state: "hidden" });
+  await button("Управление").click();
+  await page.getByRole("button", { name: /^Что нового/ }).click();
+  const news = page.getByRole("dialog", { name: "Что нового в Clark" });
+  await news.getByRole("button", { name: "Ластик", exact: true }).click();
+  await news.getByRole("button", { name: "Закрыть уведомления" }).click();
+  await news.waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => window.lastTrack.readyState), "live");
+  await button("Управление").click();
+  await button("О программе").click();
   await page.waitForTimeout(350); await page.keyboard.press("Escape"); await review.waitFor();
   assert.ok(await about.isVisible());
-  assert.equal(await page.evaluate(() => window.pickerCalls),2);
+  assert.equal(await page.evaluate(() => window.pickerCalls),3);
   assert.equal(await page.evaluate(() => window.lastTrack.readyState),"ended");
   await review.getByRole("textbox").fill("Окно");
   await page.evaluate(() => { window.showSaveFilePicker = async options => {
@@ -224,5 +236,5 @@ try {
   }));
   await about.getByRole("button", {name:"Закрыть",exact:true}).click();
   assert.deepEqual(failures,[]);
-  console.log(`OK · ${native ? "browser tab" : "test pattern"} · ${source.join("×")} → ${actual.w}×${actual.h} · yellow pixels ${actual.yellow.join("/")} · uninterrupted navigation, selected project catalog, equal buttons, session reuse and cancellation`);
+  console.log(`OK · ${native ? "browser tab" : "test pattern"} · ${source.join("×")} → ${actual.w}×${actual.h} · yellow pixels ${actual.yellow.join("/")} · uninterrupted dialogs, four buttons, separate capture per clip`);
 } finally { await browser?.close(); await server.close(); }

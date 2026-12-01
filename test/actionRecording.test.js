@@ -6,8 +6,8 @@ import { movieTimestamp } from "../src/services/movie/movieFilename.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function fakeBrowser() {
-  const calls = { picked: 0, states: [], sharing: [], clips: [], errors: [], tracks: [], recorders: [] };
-  let series = false, now = 100;
+  const calls = { picked: 0, states: [], clips: [], errors: [], tracks: [], recorders: [] };
+  let now = 100;
   const source = {
     async acquire() {
       calls.picked++;
@@ -29,10 +29,10 @@ function fakeBrowser() {
     };
     calls.recorders.push(recorder); return recorder;
   }
-  const controller = createActionCapture({ source, application: "Viewer", makeRecorder, clock: () => now, keepSession: () => series,
-    onSharing: s => calls.sharing.push(s), onState: s => calls.states.push(s),
+  const controller = createActionCapture({ source, application: "Viewer", makeRecorder, clock: () => now,
+    onState: s => calls.states.push(s),
     onClip: async c => calls.clips.push(c), onError: e => calls.errors.push(e) });
-  return { calls, source, controller, keep: value => { series = value; }, advance: ms => { now += ms; } };
+  return { calls, source, controller, advance: ms => { now += ms; } };
 }
 
 test("single capture accepts its last chunk once and releases the track before preview", async () => {
@@ -46,19 +46,20 @@ test("single capture accepts its last chunk once and releases the track before p
   controller.closeReview(); await controller.start(); assert.equal(calls.picked, 2); controller.dispose();
 });
 
-test("series retains the authorized track between files and releases it on explicit or browser stop", async () => {
-  const { calls, controller, keep } = fakeBrowser();
-  await controller.start(); keep(true); controller.stop(); await tick(); controller.closeReview();
-  assert.equal(calls.tracks[0].stops, 0); await controller.start(); assert.equal(calls.picked, 1);
+test("ending sharing in the browser completes the clip and the next recording acquires a fresh track", async () => {
+  const { calls, controller } = fakeBrowser();
+  await controller.start();
   calls.tracks[0].dispatchEvent(new Event("ended")); await tick();
-  assert.equal(calls.clips.length, 2); assert.equal(calls.tracks[0].stops, 1);
+  assert.equal(calls.clips.length, 1); assert.equal(calls.tracks[0].stops, 1);
   controller.closeReview(); await controller.start(); assert.equal(calls.picked, 2);
-  controller.endSession(); await tick(); assert.equal(calls.tracks[1].stops, 1);
+  assert.notEqual(calls.tracks[1], calls.tracks[0]);
+  controller.stop(); await tick(); assert.equal(calls.tracks[1].stops, 1);
+  assert.equal(calls.clips.length, 2);
 });
 
 test("the session ends if the browser replaces the shared document", async () => {
-  const { calls, source, controller, keep } = fakeBrowser();
-  keep(true); await controller.start();
+  const { calls, source, controller } = fakeBrowser();
+  await controller.start();
   const [track] = calls.tracks;
   track.dispatchEvent(new Event("capturehandlechange"));
   assert.equal(track.stops, 0);

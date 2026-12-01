@@ -80,7 +80,8 @@ export function Tasks(props) {
     if (!selectionErrorDialog.open) selectionErrorDialog.showModal();
   }
   async function receiveTaskSelection(request) {
-    if (props.busy || browserBusy() || document.querySelector("dialog[open]")) {
+    const modalOpen = () => document.querySelector("dialog:modal") !== null;
+    if (props.busy || browserBusy() || modalOpen()) {
       throw new Error("Viewer занят. Завершите текущую операцию и повторите переход.");
     }
     const handle = root(), current = ++revision;
@@ -91,7 +92,7 @@ export function Tasks(props) {
       const selected = await readTaskSelection(handle, request, {
         cloudCatalogs: request.cloudCatalog ? await cloud.getCatalogs() : [],
         catalogs: catalogs(), diskHandle: disk(),
-        isCurrent: () => !disposed && handle === root() && current === revision && !props.busy,
+        isCurrent: () => !disposed && handle === root() && current === revision && !props.busy && !modalOpen(),
       });
       batch(() => {
         if (selected.diskHandle && !selected.root.cloud) {

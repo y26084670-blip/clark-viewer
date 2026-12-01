@@ -148,7 +148,6 @@ export function ActionRecordingPreview(props) {
     <Show when={error()}><p role="alert" class="action-error">{error()}</p></Show>
     <Show when={saving()}><p role="status">{progress() == null ? "Подготовка к сохранению…" : `Обработка кадров · ${Math.round(progress()*100)} %`}</p></Show>
     <div class="action-review-actions">
-      <Show when={props.sharing}><button type="button" onClick={props.onEndSession}>Завершить сеанс захвата</button></Show>
       <button type="button" disabled={!filename() || saving()} onClick={save}>Сохранить WebM</button>
       <button type="button" onClick={cancel}>{saving() ? "Прервать сохранение" : "Отмена"}</button>
     </div>

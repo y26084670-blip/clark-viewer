@@ -31,19 +31,18 @@ export function startWebmRecorder(stream, Recorder = globalThis.MediaRecorder) {
 }
 
 export function createActionCapture({ source, makeRecorder = startWebmRecorder, clock = () => performance.now(),
-  application, keepSession, onState, onSharing, onClip, onError }) {
+  application, onState, onClip, onError }) {
   let phase = "idle", generation = 0, stream, track, recording, startedAt, elapsed, disposed = false;
   function state(next) { if (next !== phase) { phase = next; onState(next); } }
   function release() {
     if (!stream) return;
-    track?.removeEventListener("ended", endSession);
+    track?.removeEventListener("ended", stop);
     track?.removeEventListener("capturehandlechange", checkSource);
     for (const item of stream.getTracks()) item.stop();
     stream = track = null;
-    onSharing(false);
   }
   function checkSource() {
-    if (!source.matches(track)) endSession();
+    if (!source.matches(track)) stop();
   }
   function stop() {
     if (phase === "requesting") {
@@ -54,40 +53,33 @@ export function createActionCapture({ source, makeRecorder = startWebmRecorder, 
       elapsed = Math.max(1, Math.round(clock() - startedAt));
       state("finishing");
       if (recording.state !== "inactive") recording.stop();
-      if (!keepSession()) release();
+      release();
     }
-  }
-  function endSession() {
-    stop();
-    release();
   }
   async function start() {
     if (disposed || phase !== "idle") return;
     const version = ++generation;
     state("requesting");
     try {
-      if (!stream) {
-        const selected = await source.acquire();
-        if (version !== generation || disposed) { selected.getTracks().forEach(t => t.stop()); return; }
-        stream = selected;
-        track = stream.getVideoTracks()[0];
-        if (!track || !source.matches(track)) throw new Error(`Выберите в окне браузера текущую вкладку ${application}.`);
-        track.addEventListener("ended", endSession);
-        track.addEventListener("capturehandlechange", checkSource);
-        onSharing(true);
-      }
+      const selected = await source.acquire();
+      if (version !== generation || disposed) { selected.getTracks().forEach(t => t.stop()); return; }
+      stream = selected;
+      track = stream.getVideoTracks()[0];
+      if (!track || !source.matches(track)) throw new Error(`Выберите в окне браузера текущую вкладку ${application}.`);
+      track.addEventListener("ended", stop);
+      track.addEventListener("capturehandlechange", checkSource);
       const recorder = makeRecorder(stream);
       recording = recorder;
       const chunks = [];
       const date = new Date();
       let failure;
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-      recorder.onerror = event => { failure = event.error || new Error("Браузер прервал запись."); endSession(); };
+      recorder.onerror = event => { failure = event.error || new Error("Браузер прервал запись."); stop(); };
       recorder.onstop = async () => {
         if (disposed || version !== generation) return;
         const durationMs = elapsed ?? Math.max(1, Math.round(clock() - startedAt));
         recording = null;
-        if (!keepSession() || failure || track?.readyState === "ended") release();
+        release();
         state("finishing");
         try {
           if (!chunks.length) throw failure || new Error("Браузер не передал ни одного кадра. Попробуйте записать более длинный фрагмент.");
@@ -114,7 +106,7 @@ export function createActionCapture({ source, makeRecorder = startWebmRecorder, 
     }
   }
   return {
-    start, stop, endSession,
+    start, stop,
     closeReview() { if (phase === "review") state("idle"); },
     dispose() {
       disposed = true; generation++;

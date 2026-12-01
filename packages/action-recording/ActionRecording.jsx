@@ -7,8 +7,7 @@ import { StrokeLayer } from "./StrokeLayer.jsx";
 import "./ActionRecording.css";
 
 export function ActionRecording(props) {
-  const [phase, setPhase] = createSignal("idle"), [sharing, setSharing] = createSignal(false);
-  const [series, setSeries] = createSignal(false), [mode, setMode] = createSignal("control");
+  const [phase, setPhase] = createSignal("idle"), [mode, setMode] = createSignal("control");
   const [marks, setMarks] = createSignal([]), [clip, setClip] = createSignal(null), [error, setError] = createSignal("");
   const [overlayParent, setOverlayParent] = createSignal(document.body);
   let capture, opener, nextId = 0, pending, disposed = false;
@@ -19,13 +18,12 @@ export function ActionRecording(props) {
     if (phase() !== "idle") return;
     if (button) opener = button;
     setError(""); setMarks([]); setMode("control"); nextId = 0;
-    if (!sharing()) setSeries(false);
     void capture.start();
   }
   onMount(() => {
     const source = currentTabSource(props.application);
     capture = createActionCapture({
-      source, application: props.application, keepSession: series, onSharing: setSharing,
+      source, application: props.application,
       onState: s => { setPhase(s); props.onPhase(s); },
       onError: e => { setError(e.message || String(e)); queueMicrotask(restoreFocus); },
       async onClip(raw) {
@@ -46,7 +44,7 @@ export function ActionRecording(props) {
       e.preventDefault(); e.stopImmediatePropagation(); escapeHeld = true; capture.stop();
     };
     const release = e => { if (e.key === "Escape") escapeHeld = false; };
-    const hide = () => capture.endSession();
+    const hide = () => capture.stop();
     window.addEventListener("keydown", escape, true);
     window.addEventListener("keyup", release, true);
     window.addEventListener("pagehide", hide);
@@ -57,10 +55,9 @@ export function ActionRecording(props) {
     });
   });
   createEffect(() => {
-    const p = phase(), shared = sharing();
-    if (p !== "recording" && !shared) return;
+    if (phase() !== "recording") return;
     const old = document.title;
-    document.title = (p === "recording" ? "● Запись · Esc — завершить | " : "Захват вкладки активен | ") + old;
+    document.title = "● Запись · Esc — завершить | " + old;
     onCleanup(() => { document.title = old; });
   });
   // Put the pen above application dialogs as well as over the 3D canvas.
@@ -84,20 +81,12 @@ export function ActionRecording(props) {
       <div class="action-live-bar" role="group" aria-label="Запись действий">
         <For each={[[ "control", "Управление" ], [ "marker", "Маркер" ], [ "eraser", "Ластик" ]]}>{([id, label]) =>
           <button type="button" aria-pressed={mode() === id} onClick={() => setMode(id)}>{label}</button>}</For>
-        <label title="Оставить захват активным между фрагментами"><input type="checkbox" checked={series()}
-          onChange={e => setSeries(e.currentTarget.checked)} />Серия</label>
         <button type="button" class="action-stop" title="Остановить запись и открыть предпросмотр" onClick={() => capture.stop()}>Стоп · Esc</button>
-      </div>
-    </Portal></Show>
-    <Show when={phase() === "idle" && sharing()}><Portal mount={props.toolbarSlot()}>
-      <div class="action-live-bar action-session-bar" role="group" aria-label="Сеанс захвата">
-        <span>Захват активен</span><button type="button" onClick={() => start()}>Следующий фрагмент</button>
-        <button type="button" onClick={() => capture.endSession()}>Завершить сеанс</button>
       </div>
     </Portal></Show>
     <Show when={phase() === "finishing"}><Portal><div class="action-notice" role="status">Подготовка записи…</div></Portal></Show>
     <Show when={phase() === "review" && clip()} keyed>{result => <Portal>
-      <ActionRecordingPreview application={props.application} createEncoder={props.createEncoder} clip={result} catalogRoot={props.catalogRoot} sharing={sharing()} onEndSession={() => capture.endSession()} onClose={reviewClosed} />
+      <ActionRecordingPreview application={props.application} createEncoder={props.createEncoder} clip={result} catalogRoot={props.catalogRoot} onClose={reviewClosed} />
     </Portal>}</Show>
     <Show when={error()}><Portal><div class="action-notice" role="alert">{error()}
       <button type="button" onClick={() => setError("")}>Закрыть</button></div></Portal></Show>

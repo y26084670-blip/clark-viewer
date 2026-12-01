@@ -57,12 +57,7 @@ export default function App() {
     void preloadViewerTabs();
     onCleanup(installBrowserDefaults(window));
   });
-  const [active, setActiveTab] = createSignal(0), [task, setTask] = createSignal(null), [path, setPath] = createSignal("");
-  function setActive(index) {
-    if (index === active()) return;
-    if (actionRecording) actionRecording.beforeTabChange(() => setActiveTab(index));
-    else setActiveTab(index);
-  }
+  const [active, setActive] = createSignal(0), [task, setTask] = createSignal(null), [path, setPath] = createSignal("");
   const [time, setTime] = createSignal(0), [elements, setElements] = createSignal([]), [regions, setRegions] = createSignal([]);
   // A hidden 3D tab keeps its last input and GPU resources until its task is replaced.
   const retainedTask = createMemo(previous => active() === 1 ? task() : previous === task() ? previous : null);
@@ -100,7 +95,7 @@ export default function App() {
   const [protocolRequest, setProtocolRequest] = createSignal(null), [docsRevision, setDocsRevision] = createSignal(0);
   const [plotSources, setPlotSources] = createSignal([]);
   const [activePlotId, setActivePlotId] = createSignal(null);
-  const [plotRoot, setPlotRoot] = createSignal(null), [plotTaskSource, setPlotTaskSource] = createSignal({});
+  const [catalogRoot, setCatalogRoot] = createSignal(null), [plotTaskSource, setPlotTaskSource] = createSignal({});
   const plotTaskStore = createPlotTaskStore({ onChange: setPlotTaskSource });
   createEffect(() => plotTaskStore.retain(plotRecipes().flatMap(plot => plot.curves.map(curve => curve.yTask))));
   const [busy, setBusy] = createSignal(false), [error, setError] = createSignal("");
@@ -205,7 +200,7 @@ export default function App() {
     get plotRecipes() { return plotRecipes(); }, setPlotRecipes,
     get plotSources() { return plotSources(); }, setPlotSources,
     get activePlotId() { return activePlotId(); }, setActivePlotId,
-    get plotRoot() { return plotRoot(); },
+    get plotRoot() { return catalogRoot(); },
     get plotTaskSource() { return plotTaskSource(); }, selectPlotTask: plotTaskStore.select,
   };
   return <div class="app-container">
@@ -234,7 +229,7 @@ export default function App() {
     <main class="tabs-body" ref={workspace} inert={movieBusy()} aria-busy={movieBusy()}>
       <div class="task-tab" style={{ display: active() === 0 ? "flex" : "none" }}>
         <Tasks active={active() === 0} onToolsSelection={setToolsSelection} onComparisonContextChange={setComparisonContext}
-          onRootChange={setPlotRoot} onShowTasks={() => setActive(0)} onLoad={(...args) => { if (!movieBusy()) return load(...args); }}
+          onRootChange={setCatalogRoot} onShowTasks={() => setActive(0)} onLoad={(...args) => { if (!movieBusy()) return load(...args); }}
           loadedHandle={task()?.handle} busy={busy() || movieBusy() || Boolean(comparisonRequest())} error={error()}
           onTaskListRefresh={refreshLoadedPlanarMode} onEditProtocol={editProtocol} docsRevision={docsRevision()} />
       </div>
@@ -259,7 +254,7 @@ export default function App() {
         </Show>
       </Show>
     </main>
-    <ActionRecording toolbarSlot={() => actionToolbar} bind={value => { actionRecording = value; }} onPhase={setActionPhase} />
+    <ActionRecording toolbarSlot={() => actionToolbar} catalogRoot={catalogRoot()} bind={value => { actionRecording = value; }} onPhase={setActionPhase} />
     <Portal><TaskResultsComparisonDialog request={comparisonRequest()} onClose={closeComparison} /></Portal>
     <Portal><TaskProtocolDialog open={Boolean(protocolRequest())} task={protocolRequest()?.task}
       initialFilename={protocolRequest()?.filename ?? ""} entries={protocolDialogEntries()} session={protocolSession()}

@@ -1,0 +1,17 @@
+{
+  "name": "@clark/action-recording",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": { "solid": "./ActionRecording.jsx", "default": "./ActionRecording.jsx" },
+    "./encoder": "./webmEncoder.js",
+    "./encode-worker": "./encode.worker.js",
+    "./webm-core": "./webmCore.js",
+    "./timestamp": "./timestamp.js",
+    "./vite": "./libavAssets.mjs"
+  },
+  "files": ["*.js", "*.jsx", "*.mjs", "*.css"],
+  "dependencies": { "@libav.js/variant-webm-vp9": "6.10.9" },
+  "peerDependencies": { "solid-js": "^1.9.12" }
+}

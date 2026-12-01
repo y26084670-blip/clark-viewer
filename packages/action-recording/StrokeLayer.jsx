@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
-import { clamp, drawStroke, strokeAt } from "../../services/recording/actionVideo.js";
+import { clamp, drawStroke, strokeAt } from "./actionVideo.js";
 
 function box(a, b) { return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }; }
 function hitCorner(rect, p, w, h) {
@@ -28,7 +28,7 @@ export function StrokeLayer(props) {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, w, h);
-    for (const mark of marks) if (mark.id !== active?.id) drawStroke(ctx, mark, w, h);
+    for (const mark of marks) drawStroke(ctx, mark, w, h);
     if (active) drawStroke(ctx, active, w, h);
     if (crop) {
       const x = crop.x * w, y = crop.y * h, width = crop.w * w, height = crop.h * h;
@@ -57,16 +57,6 @@ export function StrokeLayer(props) {
     canvas.setPointerCapture(event.pointerId);
     if (mode === "marker") setDraft({ points: [p], width: .006 });
     if (mode === "eraser") erase(p);
-    if (mode === "move") {
-      const mark = strokeAt(props.marks, p, canvas.clientWidth, canvas.clientHeight);
-      if (mark) {
-        gesture.mark = mark;
-        gesture.bounds = mark.points.reduce((b, q) => ({
-          x: Math.min(b.x,q.x), y: Math.min(b.y,q.y), right: Math.max(b.right,q.x), bottom: Math.max(b.bottom,q.y)
-        }), { x: 1, y: 1, right: 0, bottom: 0 });
-        props.onSelect?.(mark.id); setDraft(mark);
-      }
-    }
     if (mode === "crop") {
       const r = props.crop;
       if (r) {
@@ -84,10 +74,7 @@ export function StrokeLayer(props) {
       const last = draft().points.at(-1);
       if (p.x !== last.x || p.y !== last.y) setDraft(m => ({ ...m, points: [...m.points, p] }));
     } else if (g.mode === "eraser") erase(p);
-    else if (g.mode === "move" && g.mark) {
-      const x = clamp(dx, -g.bounds.x, 1-g.bounds.right), y = clamp(dy, -g.bounds.y, 1-g.bounds.bottom);
-      setDraft({ ...g.mark, points: g.mark.points.map(q => ({ x: q.x+x, y: q.y+y })) });
-    } else if (g.mode === "crop") {
+    else if (g.mode === "crop") {
       const r = g.rect;
       setRubberBand(r ? { ...r, x: clamp(r.x+dx, 0, 1-r.w), y: clamp(r.y+dy, 0, 1-r.h) } : box(g.start, p));
     }
@@ -97,7 +84,6 @@ export function StrokeLayer(props) {
     if (commit) {
       move(event);
       if (gesture.mode === "marker") props.onAdd(draft());
-      if (gesture.mode === "move" && gesture.mark) props.onMove(draft());
       const rect = rubberBand();
       if (gesture.mode === "crop" && rect && rect.w*canvas.clientWidth >= 3 && rect.h*canvas.clientHeight >= 3) props.onCrop(rect);
     }

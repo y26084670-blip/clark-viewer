@@ -1,14 +1,22 @@
-import { createMovieWebmEncoder } from "../movie/movieWebmEncoder.js";
+import { createMovieWebmEncoder } from "./webmEncoder.js";
 
-export function actionFilename(part) {
+export const actionFilePrefixes = Object.freeze({ Viewer: "USER_VIEWER_", Editor: "USER_EDITOR_" });
+
+export function actionFilename(prefix, part) {
   const name = part.trim();
-  if (!name || /[<>:"/\\|?*\u0000-\u001f]/u.test(name) || new TextEncoder().encode(name).length > 245) return "";
-  return `USER_${name}.webm`;
+  if (!name || /[<>:"/\\|?*\u0000-\u001f]/u.test(name)) return "";
+  const filename = `${prefix}${name}.webm`;
+  return new TextEncoder().encode(filename).length <= 255 ? filename : "";
+}
+
+export function matchesActionFilename(prefix, name) {
+  return name.startsWith(prefix) && name.endsWith(".webm")
+    && actionFilename(prefix, name.slice(prefix.length, -5)) === name;
 }
 
 export function prepareActionClip(raw, signal) {
   signal.throwIfAborted();
-  const worker = new Worker(new URL("../../workers/actionWebm.worker.js", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./actionWebm.worker.js", import.meta.url), { type: "module" });
   return new Promise((resolve, reject) => {
     const abort = () => { cleanup(); reject(signal.reason); };
     function cleanup() { worker.terminate(); signal.removeEventListener("abort", abort); }
@@ -91,11 +99,11 @@ function videoEvent(video, event, signal, request) {
 
 // Encode at the original presentation times, adding frames only at the start
 // or end of an annotation. A stationary screen may span several seconds.
-export async function exportActionClip(clip, url, crop, marks, signal, progress) {
+export async function exportActionClip(clip, url, crop, marks, signal, progress, createEncoder = createMovieWebmEncoder) {
   if (!crop && !marks.length) return clip.blob;
   const video = document.createElement("video");
   video.preload = "auto"; video.muted = true; video.playsInline = true;
-  const encoder = createMovieWebmEncoder();
+  const encoder = createEncoder();
   const abort = () => encoder.close();
   signal.addEventListener("abort", abort, { once: true });
   try {

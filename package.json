@@ -1,7 +1,7 @@
 {
   "name": "clark-viewer",
   "private": true,
-  "version": "4.83.1",
+  "version": "4.83.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,6 +14,7 @@
     "predev": "node scripts/build-protocol-scene.mjs"
   },
   "dependencies": {
+    "@clark/action-recording": "file:packages/action-recording",
     "@libav.js/variant-webm-vp9": "6.10.9",
     "chart.js": "^4.5.1",
     "gifenc": "1.0.3",

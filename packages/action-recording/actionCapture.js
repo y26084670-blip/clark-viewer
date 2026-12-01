@@ -1,7 +1,7 @@
 const webmTypes = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
 
-// A per-page handle distinguishes this Viewer from another tab on the same origin.
-export function currentTabSource() {
+// A per-page handle distinguishes this document from another tab on the same origin.
+export function currentTabSource(application) {
   const devices = navigator.mediaDevices;
   let handle;
   if (devices?.setCaptureHandleConfig && globalThis.crypto?.randomUUID) {
@@ -13,7 +13,7 @@ export function currentTabSource() {
   }
   return {
     async acquire() {
-      if (!devices?.getDisplayMedia) throw new Error("Для записи вкладки откройте Viewer по HTTPS или на localhost в браузере с захватом вкладок.");
+      if (!devices?.getDisplayMedia) throw new Error(`Для записи вкладки откройте ${application} по HTTPS или на localhost в браузере с захватом вкладок.`);
       return devices.getDisplayMedia({ audio: false, video: { displaySurface: "browser", frameRate: { ideal: 25 } },
         preferCurrentTab: true, selfBrowserSurface: "include", surfaceSwitching: "exclude", monitorTypeSurfaces: "exclude" });
     },
@@ -26,12 +26,12 @@ export function currentTabSource() {
 
 export function startWebmRecorder(stream, Recorder = globalThis.MediaRecorder) {
   const mimeType = webmTypes.find(type => Recorder?.isTypeSupported(type));
-  if (!mimeType) throw new Error("В этом браузере недоступна запись WebM. Откройте Viewer в браузере с поддержкой записи WebM.");
+  if (!mimeType) throw new Error("В этом браузере недоступна запись WebM. Используйте браузер с поддержкой записи WebM.");
   return new Recorder(stream, { mimeType });
 }
 
 export function createActionCapture({ source, makeRecorder = startWebmRecorder, clock = () => performance.now(),
-  keepSession, onState, onSharing, onClip, onError }) {
+  application, keepSession, onState, onSharing, onClip, onError }) {
   let phase = "idle", generation = 0, stream, track, recording, startedAt, elapsed, disposed = false;
   function state(next) { if (next !== phase) { phase = next; onState(next); } }
   function release() {
@@ -71,7 +71,7 @@ export function createActionCapture({ source, makeRecorder = startWebmRecorder, 
         if (version !== generation || disposed) { selected.getTracks().forEach(t => t.stop()); return; }
         stream = selected;
         track = stream.getVideoTracks()[0];
-        if (!track || !source.matches(track)) throw new Error("Выберите в окне браузера текущую вкладку Viewer.");
+        if (!track || !source.matches(track)) throw new Error(`Выберите в окне браузера текущую вкладку ${application}.`);
         track.addEventListener("ended", endSession);
         track.addEventListener("capturehandlechange", checkSource);
         onSharing(true);
@@ -107,8 +107,8 @@ export function createActionCapture({ source, makeRecorder = startWebmRecorder, 
       release(); state("idle");
       if (error?.name === "AbortError") return;
       const reasons = {
-        NotAllowedError: "Захват не начат. Для записи выберите вкладку Viewer и разрешите доступ в окне браузера.",
-        NotSupportedError: "Этот браузер не поддерживает захват вкладки. Откройте Viewer в настольном браузере с выбором вкладок.",
+        NotAllowedError: `Захват не начат. Для записи выберите вкладку ${application} и разрешите доступ в окне браузера.`,
+        NotSupportedError: `Этот браузер не поддерживает захват вкладки. Откройте ${application} в настольном браузере с выбором вкладок.`,
       };
       onError(reasons[error?.name] ? new Error(reasons[error.name]) : error);
     }

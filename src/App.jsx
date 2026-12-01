@@ -7,6 +7,7 @@ import { ResultService } from "./services/resultService.js";
 import { mapResultObjects } from "./services/results/resultMappings.js";
 import { AboutDialog } from "./components/AboutDialog.jsx";
 import { WhatsNewDialog } from "./components/updates/WhatsNewDialog.jsx";
+import { ActionRecording } from "./components/recording/ActionRecording.jsx";
 import { ViewerToolsMenu } from "./components/movie/ViewerToolsMenu.jsx";
 import { TaskResultsComparisonDialog } from "./components/tasks/TaskResultsComparisonDialog.jsx";
 import { TaskProtocolDialog } from "./components/protocol/TaskProtocolDialog.jsx";
@@ -47,7 +48,8 @@ function tabError(failure) {
   </div>;
 }
 export default function App() {
-  let workspace;
+  let workspace, actionRecording, actionToolbar;
+  const [actionPhase, setActionPhase] = createSignal("idle");
   onMount(() => {
     // Load all lazy tab chunks while this HTML version is current. This keeps
     // an already-open Viewer usable after a later GitHub Pages deployment
@@ -55,7 +57,12 @@ export default function App() {
     void preloadViewerTabs();
     onCleanup(installBrowserDefaults(window));
   });
-  const [active, setActive] = createSignal(0), [task, setTask] = createSignal(null), [path, setPath] = createSignal("");
+  const [active, setActiveTab] = createSignal(0), [task, setTask] = createSignal(null), [path, setPath] = createSignal("");
+  function setActive(index) {
+    if (index === active()) return;
+    actionRecording?.beforeTabChange();
+    setActiveTab(index);
+  }
   const [time, setTime] = createSignal(0), [elements, setElements] = createSignal([]), [regions, setRegions] = createSignal([]);
   // A hidden 3D tab keeps its last input and GPU resources until its task is replaced.
   const retainedTask = createMemo(previous => active() === 1 ? task() : previous === task() ? previous : null);
@@ -205,6 +212,7 @@ export default function App() {
     <header class="task-info-bar">
       <span class="program-name">E3D Viewer</span>
       <div class="task-path" title={path()}>{path() || "Задание не загружено"}</div>
+      <div class="action-toolbar-slot" ref={actionToolbar} />
       <WhatsNewDialog app="viewer" />
       <AboutDialog />
     </header>
@@ -213,6 +221,7 @@ export default function App() {
         disabled={movieBusy()} onClick={() => { if (!movieBusy()) setActive(i()); }}>{title}</button>}</For>
       <ViewerToolsMenu task={task()} tabIndex={active()} frameCount={(task()?.general.countTimeSteps ?? 0) + 1}
         time={time()} getWorkspace={() => workspace}
+        actionPhase={actionPhase()} onRecordActions={opener => actionRecording?.start(opener)}
         onFaceCurrentSelection={setFaceCurrentSelection}
         onCreateProtocol={createProtocol}
         eligible={!movieDisabledReason()}
@@ -250,6 +259,7 @@ export default function App() {
         </Show>
       </Show>
     </main>
+    <ActionRecording toolbarSlot={() => actionToolbar} bind={value => { actionRecording = value; }} onPhase={setActionPhase} />
     <Portal><TaskResultsComparisonDialog request={comparisonRequest()} onClose={closeComparison} /></Portal>
     <Portal><TaskProtocolDialog open={Boolean(protocolRequest())} task={protocolRequest()?.task}
       initialFilename={protocolRequest()?.filename ?? ""} entries={protocolDialogEntries()} session={protocolSession()}

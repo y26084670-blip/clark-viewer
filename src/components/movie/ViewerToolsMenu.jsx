@@ -13,7 +13,7 @@ export function ViewerToolsMenu(props) {
   const testProtocolEligible = () => selectionTab() ? props.selectionActionsEligible : props.taskActionsEligible;
   const canEditProtocol = createMemo(() => Boolean(testProtocolTask()) && !testProtocolTask()?.handle?.cloud && Boolean(testProtocolEligible()));
   const [textProtocolHandle, setTextProtocolHandle] = createSignal(null);
-  let taskProtocolMenuItem, textProtocolMenuItem, faceCurrentsMenuItem, comparisonMenuItem;
+  let recordMenuItem, taskProtocolMenuItem, textProtocolMenuItem, faceCurrentsMenuItem, comparisonMenuItem;
   const [currentsTask, setCurrentsTask] = createSignal(null);
   createEffect(() => { if (currentsTask() && currentsTask() !== props.task) setCurrentsTask(null); });
   const [menuOpen, setMenuOpen] = createSignal(false);
@@ -171,7 +171,7 @@ export function ViewerToolsMenu(props) {
     queueMicrotask(() => {
       if (menuOpen() && !disposed) {
         positionMenu();
-        (menuItems()[0] ?? menu)?.focus();
+        (menuItems()[0] ?? menu)?.focus({ preventScroll: true });
       }
     });
   }
@@ -270,7 +270,7 @@ export function ViewerToolsMenu(props) {
       event.preventDefault(); closeMenu(true);
     }
   }
-  const menuItems = () => [menuItem, taskProtocolMenuItem, textProtocolMenuItem, protocolsMenuItem, faceCurrentsMenuItem, comparisonMenuItem].filter(item => item && !item.disabled);
+  const menuItems = () => [menuItem, recordMenuItem, taskProtocolMenuItem, textProtocolMenuItem, protocolsMenuItem, faceCurrentsMenuItem, comparisonMenuItem].filter(item => item && !item.disabled);
   function onMenuKeyDown(event) {
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.code)) {
       event.preventDefault();
@@ -314,15 +314,16 @@ export function ViewerToolsMenu(props) {
     };
     const escape = event => { if (event.code === "Escape") { event.preventDefault(); closeMenu(true); } };
     const move = () => closeMenu();
+    const scroll = e => { if (e.target && e.target === trigger?.parentElement) positionMenu(); else closeMenu(); };
     owner.addEventListener("pointerdown", outside, true);
     owner.addEventListener("keydown", escape, true);
     window.addEventListener("resize", move);
-    window.addEventListener("scroll", move, true);
+    window.addEventListener("scroll", scroll, true);
     onCleanup(() => {
       owner.removeEventListener("pointerdown", outside, true);
       owner.removeEventListener("keydown", escape, true);
       window.removeEventListener("resize", move);
-      window.removeEventListener("scroll", move, true);
+      window.removeEventListener("scroll", scroll, true);
     });
   });
   createEffect(() => {
@@ -357,6 +358,9 @@ export function ViewerToolsMenu(props) {
           style={{ left: `${menuPosition().left}px`, top: `${menuPosition().top}px` }} onKeyDown={onMenuKeyDown}>
           <button ref={menuItem} type="button" role="menuitem" disabled={selectionTab()} aria-disabled={selectionTab() || !props.eligible}
             title="анимационные или статические картинки результатов для загруженного задания" onClick={openSetup}>Создать moview</button>
+          <button ref={recordMenuItem} type="button" role="menuitem" disabled={["requesting", "finishing", "review"].includes(props.actionPhase)}
+            title="Записать работу с текущей вкладкой Viewer вместе с открытыми панелями. Esc открывает предпросмотр и сохранение WebM."
+            onClick={() => { closeMenu(); props.onRecordActions?.(trigger); }}>{props.actionPhase === "recording" ? "Завершить запись" : "Записать действия"}</button>
           <button ref={taskProtocolMenuItem} type="button" role="menuitem" disabled={!canEditProtocol()}
             title="Создание или редактирование html протокола с результатами, предварительно отобранными с помощью опции 'в протокол' для задания, выделенного в списке"
             onClick={() => { if (canEditProtocol()) { closeMenu(); props.onCreateProtocol?.(trigger); } }}>Протокол (интерактивный)</button>

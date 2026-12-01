@@ -1,0 +1,34 @@
+name: Verify action recording
+on:
+  pull_request:
+    paths:
+      - 'src/App.jsx'
+      - 'src/components/recording/**'
+      - 'src/components/movie/ViewerToolsMenu.jsx'
+      - 'src/services/recording/**'
+      - 'src/services/movie/**'
+      - 'src/workers/actionWebm.worker.js'
+      - 'scripts/check-action-recording-browser.mjs'
+      - '.github/workflows/verify-action-recording.yml'
+permissions:
+  contents: read
+jobs:
+  recording:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - name: Install browser testing tools
+        run: npm install --no-save --package-lock=false playwright
+      - name: Exercise capture and inspect the saved WebM
+        env:
+          CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+        run: |
+          node scripts/check-action-recording-browser.mjs
+          node scripts/check-action-recording-browser.mjs --native

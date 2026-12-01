@@ -128,7 +128,11 @@ test("menu is keyboard accessible, closes outside and stays within the viewport"
   assert.equal(ui.state().menuOpen, false); assert.equal(ui.document.count("pointerdown"), 0);
   ui.toggleMenu(); ui.flushEffects(); ui.document.emit("keydown", key("Escape")); ui.flushEffects();
   assert.equal(ui.state().menuOpen, false); assert.ok(ui.refs.trigger.focused > 0);
-  ui.toggleMenu(); ui.flushEffects(); ui.window.emit("scroll"); ui.flushEffects();
+  ui.toggleMenu(); ui.flushEffects();
+  ui.refs.trigger.parentElement = {};
+  ui.window.emit("scroll", { target: ui.refs.trigger.parentElement }); ui.flushEffects();
+  assert.equal(ui.state().menuOpen, true);
+  ui.window.emit("scroll"); ui.flushEffects();
   assert.equal(ui.state().menuOpen, false);
   ui.dispose();
 });

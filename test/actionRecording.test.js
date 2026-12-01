@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createActionCapture } from "../src/services/recording/actionCapture.js";
-import { actionFilename, editFrameTimes, pixelCrop, strokeAt } from "../src/services/recording/actionVideo.js";
+import { createActionCapture } from "../packages/action-recording/actionCapture.js";
+import { actionFilePrefixes, actionFilename, matchesActionFilename, editFrameTimes, pixelCrop, strokeAt } from "../packages/action-recording/actionVideo.js";
 import { movieTimestamp } from "../src/services/movie/movieFilename.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -29,7 +29,7 @@ function fakeBrowser() {
     };
     calls.recorders.push(recorder); return recorder;
   }
-  const controller = createActionCapture({ source, makeRecorder, clock: () => now, keepSession: () => series,
+  const controller = createActionCapture({ source, application: "Viewer", makeRecorder, clock: () => now, keepSession: () => series,
     onSharing: s => calls.sharing.push(s), onState: s => calls.states.push(s),
     onClip: async c => calls.clips.push(c), onError: e => calls.errors.push(e) });
   return { calls, source, controller, keep: value => { series = value; }, advance: ms => { now += ms; } };
@@ -93,8 +93,18 @@ test("an incorrect capture source and an aborted picker leave the application us
 
 test("filename mask preserves Cyrillic and accepts a local timestamp without path separators", () => {
   assert.equal(movieTimestamp(new Date(2026, 11, 1, 16, 24, 8)), "2026-12-01_16-24-08");
-  assert.equal(actionFilename("  Пропал график  "), "USER_Пропал график.webm");
-  for (const bad of [" ", "../a", "C:\\test", "a?", "д".repeat(150)]) assert.equal(actionFilename(bad), "");
+  for (const [app, prefix] of Object.entries(actionFilePrefixes)) {
+    assert.equal(prefix, `USER_${app.toUpperCase()}_`);
+    const name = actionFilename(prefix, "  Пропал график  ");
+    assert.equal(name, `${prefix}Пропал график.webm`);
+    assert.ok(matchesActionFilename(prefix, name));
+    for (const bad of ["USER_файл.webm", `${prefix}.webm`, `${prefix}имя.mp4`]) assert.equal(matchesActionFilename(prefix, bad), false);
+    for (const bad of [" ", "../a", "C:\\test", "a?", "д".repeat(150)]) assert.equal(actionFilename(prefix, bad), "");
+    const room = 255 - prefix.length - ".webm".length;
+    assert.ok(actionFilename(prefix, "a".repeat(room)));
+    assert.equal(actionFilename(prefix, "a".repeat(room+1)), "");
+  }
+  assert.equal(matchesActionFilename(actionFilePrefixes.Editor, "USER_VIEWER_пример.webm"), false);
 });
 
 test("crop uses original pixels and timed marks split even a single held frame", () => {

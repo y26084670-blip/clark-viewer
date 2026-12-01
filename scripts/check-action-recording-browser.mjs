@@ -82,9 +82,10 @@ try {
     }, name);
   }
   async function equalWidths(group) {
-    const widths = await group.getByRole("button").evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().width));
+    const widths = await group.locator(":scope > :is(button, label)").evaluateAll(controls => controls.map(b => b.getBoundingClientRect().width));
     assert.ok(widths.length > 1 && Math.max(...widths) - Math.min(...widths) < 1, JSON.stringify(widths));
   }
+  const liveControls = page.getByRole("group", { name: "Запись действий", exact: true });
   async function start() {
     await page.getByRole("button", { name: /^Инструменты/ }).click();
     await page.getByRole("menuitem", { name: "Записать действия", exact: true }).click();
@@ -96,7 +97,8 @@ try {
     await page.mouse.down(); await page.mouse.move(rect.x + rect.width * to[0], rect.y + rect.height * to[1], { steps: 8 }); await page.mouse.up();
   }
   await start();
-  await equalWidths(page.getByRole("group", { name: "Запись действий", exact: true }));
+  assert.equal(await liveControls.locator(":scope > :is(button, label)").count(), 5);
+  await equalWidths(liveControls);
   await selectCatalog("clark.b");
   await button("Маркер").click();
   const live = page.getByLabel("Рисование поверх Viewer");
@@ -121,12 +123,12 @@ try {
   await page.evaluate(() => window.useDownload());
   const source = await review.locator("video").evaluate(v => [v.videoWidth, v.videoHeight]);
   await equalWidths(review.getByRole("group", { name: "Правка записи" }));
-  await equalWidths(review.locator(".viewer-movie-actions"));
-  assert.ok(await inReview("Сдвинуть пометку").isDisabled());
+  await equalWidths(review.locator(".action-review-actions"));
+  assert.equal(await inReview("Сдвинуть пометку").count(), 0);
+  assert.ok(await review.getByText("USER_VIEWER_", { exact: true }).isVisible());
   await inReview("Маркер").click();
   const ink = review.getByLabel("Пометки и рамка кадрирования");
-  await line(ink, [.35,.57], [.61,.57]);
-  await inReview("Сдвинуть пометку").click(); await line(ink, [.48,.57], [.48,.50]);
+  await line(ink, [.35,.50], [.61,.50]);
   await review.getByLabel("С, с", {exact:true}).fill("0.2"); await review.getByLabel("С, с", {exact:true}).press("Tab");
   await review.getByLabel("До, с", {exact:true}).fill("0.7"); await review.getByLabel("До, с", {exact:true}).press("Tab");
   await inReview("Кадрировать").click();
@@ -141,7 +143,7 @@ try {
   const downloading = page.waitForEvent("download", { timeout: 120000 });
   await inReview("Сохранить WebM").click();
   const download = await downloading;
-  assert.equal(download.suggestedFilename(), "USER_Тест_обводки.webm");
+  assert.equal(download.suggestedFilename(), "USER_VIEWER_Тест_обводки.webm");
   const bytes = await readFile(await download.path());
   const actual = await page.evaluate(async data => {
     const file = new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type: "video/webm" });
@@ -173,6 +175,7 @@ try {
   await button("Следующий фрагмент").click(); await button("Стоп · Esc").waitFor();
   await page.waitForTimeout(600); await tab("Рабочие точки").click();
   assert.equal(await tab("Рабочие точки").getAttribute("aria-current"), "page");
+  await equalWidths(liveControls);
   assert.ok(await button("Стоп · Esc").isVisible() && !await review.isVisible());
   await page.waitForTimeout(600); await page.keyboard.press("Escape"); await review.waitFor();
   if (native) {
@@ -199,9 +202,11 @@ try {
   await tab("Выбор задания").click(); await selectCatalog("clark.a");
   await start();
   await tab("Поле на линиях").click(); await tab("Графики").click();
+  await equalWidths(liveControls);
   assert.ok(await button("Стоп · Esc").isVisible() && !await review.isVisible());
   await button("О программе").click();
   const about = page.getByRole("dialog", { name: "О программе E3D Viewer" });
+  await equalWidths(about.getByRole("group", { name: "Запись действий", exact: true }));
   await about.getByRole("button", { name:"Маркер", exact:true }).click();
   await line(about.getByLabel("Рисование поверх Viewer"), [.42,.41], [.5,.41]);
   await page.waitForTimeout(350); await page.keyboard.press("Escape"); await review.waitFor();
@@ -214,7 +219,7 @@ try {
   }; });
   await inReview("Сохранить WebM").click(); await review.waitFor({state:"hidden"});
   assert.ok(await page.evaluate(async () => {
-    const file = await (await window.catalogA.getFileHandle("USER_Окно.webm")).getFile();
+    const file = await (await window.catalogA.getFileHandle("USER_VIEWER_Окно.webm")).getFile();
     return file.size > 200 && (new DataView(await file.slice(0,4).arrayBuffer())).getUint32(0) === 0x1a45dfa3;
   }));
   await about.getByRole("button", {name:"Закрыть",exact:true}).click();

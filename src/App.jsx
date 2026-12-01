@@ -7,7 +7,7 @@ import { ResultService } from "./services/resultService.js";
 import { mapResultObjects } from "./services/results/resultMappings.js";
 import { AboutDialog } from "./components/AboutDialog.jsx";
 import { WhatsNewDialog } from "./components/updates/WhatsNewDialog.jsx";
-import { ActionRecording } from "./components/recording/ActionRecording.jsx";
+import { ActionRecording } from "@clark/action-recording";
 import { ViewerToolsMenu } from "./components/movie/ViewerToolsMenu.jsx";
 import { TaskResultsComparisonDialog } from "./components/tasks/TaskResultsComparisonDialog.jsx";
 import { TaskProtocolDialog } from "./components/protocol/TaskProtocolDialog.jsx";
@@ -254,7 +254,7 @@ export default function App() {
         </Show>
       </Show>
     </main>
-    <ActionRecording toolbarSlot={() => actionToolbar} catalogRoot={catalogRoot()} bind={value => { actionRecording = value; }} onPhase={setActionPhase} />
+    <ActionRecording application="Viewer" createEncoder={createMovieWebmEncoder} toolbarSlot={() => actionToolbar} catalogRoot={catalogRoot()} bind={value => { actionRecording = value; }} onPhase={setActionPhase} />
     <Portal><TaskResultsComparisonDialog request={comparisonRequest()} onClose={closeComparison} /></Portal>
     <Portal><TaskProtocolDialog open={Boolean(protocolRequest())} task={protocolRequest()?.task}
       initialFilename={protocolRequest()?.filename ?? ""} entries={protocolDialogEntries()} session={protocolSession()}

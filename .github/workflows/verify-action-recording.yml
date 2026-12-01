@@ -3,11 +3,10 @@ on:
   pull_request:
     paths:
       - 'src/App.jsx'
-      - 'src/components/recording/**'
+      - 'packages/action-recording/**'
       - 'src/components/movie/ViewerToolsMenu.jsx'
-      - 'src/services/recording/**'
       - 'src/services/movie/**'
-      - 'src/workers/actionWebm.worker.js'
+      - 'src/workers/movieWebm.worker.js'
       - 'scripts/check-action-recording-browser.mjs'
       - '.github/workflows/verify-action-recording.yml'
 permissions:

@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { createActionCapture, currentTabSource } from "../../services/recording/actionCapture.js";
-import { prepareActionClip } from "../../services/recording/actionVideo.js";
+import { createActionCapture, currentTabSource } from "./actionCapture.js";
+import { prepareActionClip } from "./actionVideo.js";
 import { ActionRecordingPreview } from "./ActionRecordingPreview.jsx";
 import { StrokeLayer } from "./StrokeLayer.jsx";
 import "./ActionRecording.css";
@@ -23,9 +23,9 @@ export function ActionRecording(props) {
     void capture.start();
   }
   onMount(() => {
-    const source = currentTabSource();
+    const source = currentTabSource(props.application);
     capture = createActionCapture({
-      source, keepSession: series, onSharing: setSharing,
+      source, application: props.application, keepSession: series, onSharing: setSharing,
       onState: s => { setPhase(s); props.onPhase(s); },
       onError: e => { setError(e.message || String(e)); queueMicrotask(restoreFocus); },
       async onClip(raw) {
@@ -63,7 +63,7 @@ export function ActionRecording(props) {
     document.title = (p === "recording" ? "● Запись · Esc — завершить | " : "Захват вкладки активен | ") + old;
     onCleanup(() => { document.title = old; });
   });
-  // Put the pen above Viewer dialogs as well as over the 3D canvas.
+  // Put the pen above application dialogs as well as over the 3D canvas.
   createEffect(() => {
     if (phase() !== "recording") return;
     const followDialog = () => {
@@ -77,7 +77,7 @@ export function ActionRecording(props) {
   });
   return <>
     <Show when={phase() === "recording"}><Portal mount={overlayParent()}>
-      <div class="action-live-layer"><StrokeLayer label="Рисование поверх Viewer" mode={mode()} marks={marks()}
+      <div class="action-live-layer"><StrokeLayer label={`Рисование поверх ${props.application}`} mode={mode()} marks={marks()}
         onAdd={mark => setMarks(list => [...list, { ...mark, id: ++nextId }])}
         onErase={id => setMarks(list => list.filter(m => m.id !== id))} /></div>
     </Portal><Portal mount={overlayParent() === document.body ? props.toolbarSlot() : overlayParent()}>
@@ -97,7 +97,7 @@ export function ActionRecording(props) {
     </Portal></Show>
     <Show when={phase() === "finishing"}><Portal><div class="action-notice" role="status">Подготовка записи…</div></Portal></Show>
     <Show when={phase() === "review" && clip()} keyed>{result => <Portal>
-      <ActionRecordingPreview clip={result} catalogRoot={props.catalogRoot} sharing={sharing()} onEndSession={() => capture.endSession()} onClose={reviewClosed} />
+      <ActionRecordingPreview application={props.application} createEncoder={props.createEncoder} clip={result} catalogRoot={props.catalogRoot} sharing={sharing()} onEndSession={() => capture.endSession()} onClose={reviewClosed} />
     </Portal>}</Show>
     <Show when={error()}><Portal><div class="action-notice" role="alert">{error()}
       <button type="button" onClick={() => setError("")}>Закрыть</button></div></Portal></Show>

@@ -199,9 +199,16 @@ try {
   await graphHelp.focus(); await helpText.waitFor();
   await page.keyboard.press("Escape"); await helpText.waitFor({ state: "hidden" });
   assert.ok(await graphs.isVisible());
-  const onlyGraphsLabel = "Только графики над площадками областей и сечениями элементов";
-  const graphGroup = graphs.getByRole("group", { name: onlyGraphsLabel, exact: true });
-  assert.equal(await graphGroup.locator("legend").getByRole("checkbox", { name: onlyGraphsLabel }).count(), 1);
+  const graphGroupTitle = "Графики над площадками областей и сечениями элементов";
+  const onlyGraphsLabel = "Отключить все остальные";
+  const graphGroup = graphs.getByRole("group", { name: graphGroupTitle, exact: true });
+  const legend = graphGroup.locator("legend");
+  const graphTitle = legend.getByText(graphGroupTitle, { exact: true });
+  const onlyGraphs = legend.getByRole("checkbox", { name: onlyGraphsLabel, exact: true });
+  assert.equal(await graphTitle.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(40, 91, 58)");
+  assert.equal(await onlyGraphs.evaluate(el => getComputedStyle(el.closest("label")).color), "rgb(255, 220, 85)");
+  await graphTitle.click();
+  assert.equal(await onlyGraphs.isChecked(), false);
   assert.ok(await graphGroup.getByRole("table", { name: "Графики срезов элементов" }).isVisible());
   const originalPanel = await graphs.boundingBox(), grip = await graphs.getByRole("heading", { name: "Представление" }).boundingBox();
   const initialCamera = (await scene()).camera;
@@ -307,14 +314,23 @@ try {
       return {
         names: items.map(item => item.textContent.trim()),
         row: items.map(item => item.getBoundingClientRect().toJSON()),
+        controls: controls.getBoundingClientRect().toJSON(),
+        title: group.querySelector(".source-graphs-title").getBoundingClientRect().toJSON(),
+        toggle: group.querySelector("legend label").getBoundingClientRect().toJSON(),
         tableGap: group.querySelector("table").getBoundingClientRect().top - controls.getBoundingClientRect().bottom,
       };
     });
     assert.deepEqual(layout.names, ["Графики над площадками", "X", "Y", "Z", "Срезы в элементах", "Добавить", "Удалить"]);
+    const centerY = box => box.y + box.height / 2;
     layout.row.slice(1).forEach((item, i) => {
-      const centerY = box => box.y + box.height / 2;
       assert.ok(item.left >= layout.row[i].right && Math.abs(centerY(item) - centerY(layout.row[0])) <= 1, JSON.stringify({ width, layout }));
     });
+    const [addButton, deleteButton] = layout.row.slice(-2);
+    assert.ok(Math.abs(layout.title.left - layout.controls.left) <= 1 && layout.title.right < layout.toggle.left);
+    assert.ok(Math.abs(centerY(layout.title) - centerY(layout.toggle)) <= 1);
+    assert.ok(Math.abs(layout.toggle.right - layout.controls.right) <= 1);
+    assert.ok(Math.abs(deleteButton.right - layout.controls.right) <= 1);
+    assert.ok(Math.abs(addButton.width - deleteButton.width) <= 1 && addButton.height === deleteButton.height);
     assert.ok(layout.tableGap >= 0 && layout.tableGap <= 6, JSON.stringify({ width, layout }));
   }
   const tableOffset = await graphs.evaluate(panel => panel.querySelector("table").getBoundingClientRect().top - panel.getBoundingClientRect().top);

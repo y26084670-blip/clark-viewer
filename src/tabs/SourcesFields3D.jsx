@@ -25,6 +25,8 @@ import { graphContourIdentity } from "../services/visualization/resultGraphConto
 import { Graph1DCollection } from "../components/Graph1DCollection.jsx";
 import "./SourcesFields3D.css";
 
+const GRAPH_GROUP_TITLE = "Графики над площадками областей и сечениями элементов";
+
 // Small task-owned preferences also survive explicit viewport remounts.
 const streamlineSessions = new WeakMap();
 const cameraSessions = new WeakMap();
@@ -600,10 +602,11 @@ export function SourcesFields3D(props) {
                       && setGlobalMinMax(event.currentTarget.checked)} /> Общий минимакс
                 </label>
               </div>
-              <fieldset class="source-graphs-group">
+              <fieldset class="source-graphs-group" aria-label={GRAPH_GROUP_TITLE}>
                 <legend>
+                  <span class="source-graphs-title">{GRAPH_GROUP_TITLE}</span>
                   <label class="source-toolbar-option" title="Оставить геометрию и включённые поверхности графиков; скрыть расчётные векторы, карты и векторные линии."><input type="checkbox" checked={graphsOnly()} disabled={graphBlocked()}
-                    onChange={event => setGraphsOnly(event.currentTarget.checked)} /> Только графики над площадками областей и сечениями элементов</label>
+                    onChange={event => setGraphsOnly(event.currentTarget.checked)} /> Отключить все остальные</label>
                 </legend>
                 <div class="source-graphs-controls">
                   <div class="source-area-graph-row">

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { createActionCapture, currentTabSource } from "./actionCapture.js";
 import { prepareActionClip } from "./actionVideo.js";
@@ -6,18 +6,26 @@ import { ActionRecordingPreview } from "./ActionRecordingPreview.jsx";
 import { StrokeLayer } from "./StrokeLayer.jsx";
 import "./ActionRecording.css";
 
+const recordingModes = [
+  { tool: "control", label: "Управление" },
+  { tool: "marker", label: "Маркер" },
+  { tool: "eraser", label: "Ластик" },
+];
+
 export function ActionRecording(props) {
-  const [phase, setPhase] = createSignal("idle"), [mode, setMode] = createSignal("control");
+  const [phase, setPhase] = createSignal("idle"), [modeIndex, setModeIndex] = createSignal(0);
   const [marks, setMarks] = createSignal([]), [clip, setClip] = createSignal(null), [error, setError] = createSignal("");
   const [overlayParent, setOverlayParent] = createSignal(document.body);
   let capture, opener, nextId = 0, pending, disposed = false;
+  const mode = () => recordingModes[modeIndex()];
+  function cycleMode() { setModeIndex(index => (index + 1) % recordingModes.length); }
   function restoreFocus() { if (opener?.isConnected && !document.querySelector("dialog:modal")) opener.focus({ preventScroll: true }); }
   function reviewClosed() { setClip(null); capture.closeReview(); queueMicrotask(restoreFocus); }
   function start(button) {
     if (phase() === "recording") { capture.stop(); return; }
     if (phase() !== "idle") return;
     if (button) opener = button;
-    setError(""); setMarks([]); setMode("control"); nextId = 0;
+    setError(""); setMarks([]); setModeIndex(0); nextId = 0;
     void capture.start();
   }
   onMount(() => {
@@ -39,18 +47,28 @@ export function ActionRecording(props) {
     });
     props.bind({ start });
     let escapeHeld = false;
-    const escape = e => {
-      if (e.key !== "Escape" || (phase() !== "recording" && !(escapeHeld && e.repeat))) return;
-      e.preventDefault(); e.stopImmediatePropagation(); escapeHeld = true; capture.stop();
+    const keydown = event => {
+      if (event.key === "Escape" && (phase() === "recording" || (escapeHeld && event.repeat))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        escapeHeld = true;
+        capture.stop();
+        return;
+      }
+      if (phase() !== "recording" || event.code !== "KeyE" || !event.ctrlKey
+        || event.altKey || event.shiftKey || event.metaKey || event.isComposing) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) cycleMode();
     };
     const release = e => { if (e.key === "Escape") escapeHeld = false; };
     const hide = () => capture.stop();
-    window.addEventListener("keydown", escape, true);
+    window.addEventListener("keydown", keydown, true);
     window.addEventListener("keyup", release, true);
     window.addEventListener("pagehide", hide);
     onCleanup(() => {
       disposed = true; props.bind(null); pending?.abort(); capture.dispose();
-      window.removeEventListener("keydown", escape, true); window.removeEventListener("keyup", release, true);
+      window.removeEventListener("keydown", keydown, true); window.removeEventListener("keyup", release, true);
       window.removeEventListener("pagehide", hide);
     });
   });
@@ -74,14 +92,14 @@ export function ActionRecording(props) {
   });
   return <>
     <Show when={phase() === "recording"}><Portal mount={overlayParent()}>
-      <div class="action-live-layer"><StrokeLayer label={`Рисование поверх ${props.application}`} mode={mode()} marks={marks()}
+      <div class="action-live-layer"><StrokeLayer label={`Рисование поверх ${props.application}`} mode={mode().tool} marks={marks()}
         onAdd={mark => setMarks(list => [...list, { ...mark, id: ++nextId }])}
         onErase={id => setMarks(list => list.filter(m => m.id !== id))} /></div>
     </Portal><Portal mount={overlayParent() === document.body ? props.toolbarSlot() : overlayParent()}>
       <div class="action-live-bar" role="group" aria-label="Запись действий">
-        <For each={[[ "control", "Управление" ], [ "marker", "Маркер" ], [ "eraser", "Ластик" ]]}>{([id, label]) =>
-          <button type="button" aria-pressed={mode() === id} onClick={() => setMode(id)}>{label}</button>}</For>
-        <button type="button" class="action-stop" title="Остановить запись и открыть предпросмотр" onClick={() => capture.stop()}>Стоп · Esc</button>
+        <button type="button" title="Переключить режим записи" aria-keyshortcuts="Control+E"
+          aria-describedby="action-mode-help" onClick={cycleMode}>{mode().label}</button>
+        <span id="action-mode-help">переключение режимов: Ctrl-E, стоп: Esc</span>
       </div>
     </Portal></Show>
     <Show when={phase() === "finishing"}><Portal><div class="action-notice" role="status">Подготовка записи…</div></Portal></Show>

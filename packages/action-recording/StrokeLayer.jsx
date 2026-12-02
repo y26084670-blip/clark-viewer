@@ -1,5 +1,5 @@
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
-import { clamp, drawStroke, strokeAt } from "./actionVideo.js";
+import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { clamp, drawStroke, markerColor, measureLabel, strokeAt, textFont, textHeight } from "./actionVideo.js";
 
 function box(a, b) { return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }; }
 function hitCorner(rect, p, w, h) {
@@ -11,9 +11,10 @@ function hitCorner(rect, p, w, h) {
 
 // Coordinates are fractions of the entire video frame, independent of preview size or display DPI.
 export function StrokeLayer(props) {
-  let canvas, gesture;
+  let canvas, gesture, textInput;
   const [size, setSize] = createSignal([0, 0]);
   const [draft, setDraft] = createSignal();
+  const [textOrigin, setTextOrigin] = createSignal();
   const [rubberBand, setRubberBand] = createSignal();
   onMount(() => {
     const observer = new ResizeObserver(() => {
@@ -28,7 +29,8 @@ export function StrokeLayer(props) {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, w, h);
-    for (const mark of marks) drawStroke(ctx, mark, w, h);
+    const pixelRatio = w / canvas.clientWidth;
+    for (const mark of marks) drawStroke(ctx, mark, w, h, pixelRatio);
     if (active) drawStroke(ctx, active, w, h);
     if (crop) {
       const x = crop.x * w, y = crop.y * h, width = crop.w * w, height = crop.h * h;
@@ -48,11 +50,41 @@ export function StrokeLayer(props) {
     const hit = strokeAt(props.marks, p, canvas.clientWidth, canvas.clientHeight);
     if (hit) props.onErase(hit.id);
   }
+  function finishText() {
+    const origin = textOrigin();
+    if (!origin) return;
+    const text = textInput?.value ?? "";
+    if (text.trim()) props.onAdd({ kind: "text", ...origin, text, ...measureLabel(canvas.getContext("2d"), text) });
+    setTextOrigin();
+  }
+  createEffect(on(() => props.mode, mode => {
+    if (gesture && gesture.mode !== mode) {
+      if (gesture.mode === "marker") props.onAdd(draft());
+      end({ pointerId: gesture.id }, false);
+    }
+    if (mode !== "text") finishText();
+  }));
+  onCleanup(finishText);
+  function resizeInput(input) {
+    input.style.width = `${Math.ceil(measureLabel(canvas.getContext("2d"), input.value).widthPx) + 4}px`;
+  }
+  function textKey(event) {
+    event.stopPropagation();
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      finishText();
+    }
+  }
   function down(event) {
     if (gesture || event.button !== 0 || !event.isPrimary || props.mode === "control") return;
     event.preventDefault(); event.stopPropagation();
     props.onInteract?.();
     const p = point(event), mode = props.mode;
+    if (mode === "text") {
+      finishText();
+      setTextOrigin(p);
+      return;
+    }
     gesture = { mode, id: event.pointerId, start: p };
     canvas.setPointerCapture(event.pointerId);
     if (mode === "marker") setDraft({ points: [p], width: .006 });
@@ -90,7 +122,15 @@ export function StrokeLayer(props) {
     gesture = null; setDraft(); setRubberBand();
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
   }
-  return <canvas ref={canvas} class="action-ink" classList={{ "action-ink-active": props.mode !== "control" }}
+  return <><canvas ref={canvas} class="action-ink" data-mode={props.mode} classList={{ "action-ink-active": props.mode !== "control" }}
     aria-label={props.label} onPointerDown={down} onPointerMove={move}
-    onPointerUp={e => end(e, true)} onPointerCancel={e => end(e, false)} onLostPointerCapture={e => end(e, false)} />;
+    onPointerUp={e => end(e, true)} onPointerCancel={e => end(e, false)} onLostPointerCapture={e => end(e, false)} />
+    <Show when={textOrigin()} keyed>{origin =>
+      <input id="action-recording-text" type="text" aria-label="Текст пометки" autocomplete="off" spellcheck={false}
+        ref={input => { textInput = input; queueMicrotask(() => { if (input.isConnected) input.focus({ preventScroll: true }); }); }}
+        style={{ left: `${origin.x * 100}%`, top: `${origin.y * 100}%`, color: markerColor,
+          font: textFont(), height: `${textHeight}px`, "line-height": `${textHeight}px` }}
+        onInput={e => resizeInput(e.currentTarget)} on:keydown={textKey}
+        onBlur={() => { if (origin === textOrigin()) finishText(); }} />
+    }</Show></>;
 }

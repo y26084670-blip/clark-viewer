@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createActionCapture } from "../packages/action-recording/actionCapture.js";
-import { actionFilePrefixes, actionFilename, matchesActionFilename, editFrameTimes, pixelCrop, strokeAt } from "../packages/action-recording/actionVideo.js";
+import { actionFilePrefixes, actionFilename, matchesActionFilename, drawStroke, editFrameTimes, measureLabel, pixelCrop, strokeAt } from "../packages/action-recording/actionVideo.js";
 import { movieTimestamp } from "../src/services/movie/movieFilename.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -115,4 +115,36 @@ test("crop uses original pixels and timed marks split even a single held frame",
   const mark = { width:.006, points:[{x:.2,y:.5},{x:.8,y:.5}] };
   assert.equal(strokeAt([mark], {x:.49,y:.509}, 1000, 500), mark);
   assert.equal(strokeAt([mark], {x:.49,y:.7}, 1000, 500), undefined);
+});
+
+test("text uses marker ink and a 25 CSS pixel font at each display density", () => {
+  const mark = { kind: "text", x: .3, y: .4, text: "Поле 25" };
+  for (const ratio of [1, 1.5, 2]) {
+    const ctx = {
+      save() {}, restore() {},
+      measureText(value) {
+        assert.equal(this.font, "25px Arial, sans-serif"); assert.equal(value, mark.text);
+        return { width: 86.5, fontBoundingBoxAscent: 23, fontBoundingBoxDescent: 5 };
+      },
+      fillText(value, x, y) {
+        assert.equal(this.fillStyle, "#ffd346"); assert.equal(this.font, `${25 * ratio}px Arial, sans-serif`);
+        assert.equal(this.textBaseline, "alphabetic");
+        assert.deepEqual([value, x, y], [mark.text, 300 * ratio, 221 * ratio]);
+      },
+    };
+    const metrics = measureLabel(ctx, mark.text);
+    assert.deepEqual(metrics, { widthPx: 86.5, baselinePx: 21 });
+    drawStroke(ctx, { ...mark, ...metrics }, 1000 * ratio, 500 * ratio, ratio);
+  }
+});
+
+test("eraser hits the topmost label or stroke and keeps the text box in screen pixels after resize", () => {
+  const label = { kind: "text", x: .25, y: .5, widthPx: 90 };
+  const stroke = { width: .006, points: [{x:.2,y:.51},{x:.6,y:.51}] };
+  const point = {x:.28,y:.51};
+  assert.equal(strokeAt([stroke,label], point, 1000, 500), label);
+  assert.equal(strokeAt([label,stroke], point, 1000, 500), stroke);
+  assert.equal(strokeAt([label], {x:.33,y:.54}, 1000, 500), label);
+  assert.equal(strokeAt([label], {x:.33,y:.54}, 2000, 500), undefined);
+  assert.equal(strokeAt([label], {x:.26,y:.56}, 1000, 500), undefined);
 });

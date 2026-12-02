@@ -9,6 +9,7 @@ import "./ActionRecording.css";
 const recordingModes = [
   { tool: "control", label: "Управление" },
   { tool: "marker", label: "Маркер" },
+  { tool: "text", label: "Текст" },
   { tool: "eraser", label: "Ластик" },
 ];
 

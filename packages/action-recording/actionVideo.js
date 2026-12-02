@@ -43,12 +43,36 @@ export function pixelCrop(rect, width, height) {
     h: clamp(Math.round((y + h) * height), top + 1, height) - top };
 }
 
-export function drawStroke(ctx, mark, width, height) {
+export const markerColor = "#ffd346";
+export const textHeight = 25;
+export const textFont = (scale = 1) => `${textHeight * scale}px Arial, sans-serif`;
+
+export function measureLabel(ctx, text) {
+  ctx.save();
+  ctx.font = textFont();
+  ctx.textBaseline = "alphabetic";
+  const { width, fontBoundingBoxAscent, fontBoundingBoxDescent } = ctx.measureText(text);
+  ctx.restore();
+  // Match the native input's centered CSS line box when the label is committed.
+  return { widthPx: width, baselinePx: Math.floor((textHeight + fontBoundingBoxAscent - fontBoundingBoxDescent) / 2) };
+}
+
+export function drawStroke(ctx, mark, width, height, pixelRatio = 1) {
+  if (mark.kind === "text") {
+    ctx.save();
+    ctx.font = textFont(pixelRatio);
+    ctx.fillStyle = markerColor;
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    ctx.fillText(mark.text, mark.x * width, mark.y * height + mark.baselinePx * pixelRatio);
+    ctx.restore();
+    return;
+  }
   if (!mark.points.length) return;
   const radius = mark.width * Math.min(width, height) / 2;
   const [first, ...rest] = mark.points;
   ctx.lineJoin = ctx.lineCap = "round";
-  for (const [color, scale] of [["#38290b", 1.5], ["#ffd346", 1]]) {
+  for (const [color, scale] of [["#38290b", 1.5], [markerColor, 1]]) {
     ctx.beginPath();
     if (!rest.length) {
       ctx.arc(first.x * width, first.y * height, radius * scale, 0, 2 * Math.PI);
@@ -63,6 +87,11 @@ export function drawStroke(ctx, mark, width, height) {
 
 export function strokeAt(marks, p, width, height) {
   for (const mark of [...marks].reverse()) {
+    if (mark.kind === "text") {
+      const x = (p.x - mark.x) * width, y = (p.y - mark.y) * height;
+      if (x >= 0 && x <= mark.widthPx && y >= 0 && y <= textHeight) return mark;
+      continue;
+    }
     const r = Math.max(8, mark.width * Math.min(width, height));
     for (let i = 0; i < mark.points.length; i++) {
       const a = mark.points[Math.max(0, i - 1)], b = mark.points[i];

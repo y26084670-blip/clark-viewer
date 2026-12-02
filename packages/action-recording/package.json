@@ -1,6 +1,6 @@
 {
   "name": "@clark/action-recording",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -11,7 +11,7 @@
     "./timestamp": "./timestamp.js",
     "./vite": "./libavAssets.mjs"
   },
-  "files": ["*.js", "*.jsx", "*.mjs", "*.css"],
+  "files": ["*.js", "*.jsx", "*.mjs", "*.css", "*.svg"],
   "dependencies": { "@libav.js/variant-webm-vp9": "6.10.9" },
   "peerDependencies": { "solid-js": "^1.9.12" }
 }

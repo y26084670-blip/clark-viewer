@@ -40,15 +40,16 @@ try {
     devices.getDisplayMedia = async () => {
       window.pickerCalls++;
       const canvas = document.createElement("canvas");
-      canvas.width = 640; canvas.height = 400;
+      canvas.width = innerWidth; canvas.height = innerHeight;
       const ctx = canvas.getContext("2d");
+      ctx.scale(canvas.width / 640, canvas.height / 400);
       let frame = 0;
       function paint() {
         ctx.fillStyle = "#bf1226"; ctx.fillRect(0, 0, 640, 400);
         ctx.fillStyle = "#087c4e"; ctx.fillRect(160, 100, 320, 200);
         ctx.fillStyle = [ "#fff", "#000" ][frame++ % 2]; ctx.fillRect(164, 104, 8, 8);
         const ink = document.querySelector(".action-live-layer canvas");
-        if (ink?.width && ink.height) ctx.drawImage(ink, 0, 0, canvas.width, canvas.height);
+        if (ink?.width && ink.height) ctx.drawImage(ink, 0, 0, 640, 400);
       }
       paint(); const timer = setInterval(paint, 80);
       const stream = canvas.captureStream(25), [track] = stream.getVideoTracks();
@@ -92,6 +93,14 @@ try {
     const control = liveControls.getByRole("button", { name: mode, exact: true });
     await control.waitFor();
     assert.equal(await liveControls.getByRole("button").count(), 1);
+    const cursor = await page.locator(".action-live-layer canvas").evaluate(canvas => {
+      const style = getComputedStyle(canvas);
+      return { cursor: style.cursor, events: style.pointerEvents };
+    });
+    if (mode === "Управление") assert.equal(cursor.events, "none");
+    if (mode === "Маркер") assert.match(cursor.cursor, /url\(.+\) 3 26, crosshair/);
+    if (mode === "Текст") assert.equal(cursor.cursor, "text");
+    if (mode === "Ластик") assert.match(cursor.cursor, /url\(.+\) 7 24, crosshair/);
     const help = liveControls.getByText("переключение режимов: Ctrl-E, стоп: Esc", { exact: true });
     const yellow = "rgb(255, 211, 70)";
     assert.deepEqual(await control.evaluate(button => {
@@ -125,8 +134,30 @@ try {
   await line(live, [.35, .50], [.61, .50]);
   assert.ok(await live.evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(v => v)));
   await page.waitForTimeout(600);
+  await page.keyboard.press("Control+e"); await checkBar("Текст");
+  const field = page.getByRole("textbox", { name: "Текст пометки", exact: true });
+  await line(live, [.37,.35], [.37,.35]);
+  await page.keyboard.insertText("Поле 25");
+  assert.equal(await field.inputValue(), "Поле 25");
+  const style = await field.evaluate(input => {
+    const r = input.getBoundingClientRect(), css = getComputedStyle(input);
+    return [document.activeElement === input, css.fontSize, css.color, r.x, r.y, r.height];
+  });
+  assert.deepEqual(style.slice(0, 3), [true, "25px", "rgb(255, 211, 70)"]);
+  assert.ok(Math.abs(style[3] - 1280 * .37) <= 1 && Math.abs(style[4] - 800 * .35) <= 1 && style[5] === 25);
+  await field.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  assert.equal(await field.isVisible(), true);
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Enter");
+  await field.waitFor({state:"hidden"});
+  await page.waitForTimeout(450);
+  await line(live, [.41,.61], [.41,.61]); await page.keyboard.insertText("Ток");
+  await line(live, [.60,.60], [.60,.60]); assert.equal(await field.inputValue(), "");
   await page.keyboard.press("Control+e"); await checkBar("Ластик");
   await line(live, [.40, .50], [.40, .50]);
+  await line(live, [.38,.365], [.38,.365]);
+  assert.ok(await live.evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(v => v)));
+  await line(live, [.42,.625], [.42,.625]);
   assert.equal(await live.evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(v => v)), false);
   await page.keyboard.press("Control+e"); await checkBar("Управление");
   await button("Управление").click(); await checkBar("Маркер");
@@ -177,20 +208,25 @@ try {
       await new Promise((ok, no) => { video.onloadeddata = ok; video.onerror = no; video.src = url; });
       const canvas = document.createElement("canvas"); canvas.width=video.videoWidth; canvas.height=video.videoHeight;
       const ctx = canvas.getContext("2d", {willReadFrequently:true});
-      const yellow = [];
+      const ink = [], text = [];
+      function yellow(x, y, w, h) {
+        const area = ctx.getImageData(canvas.width*x, canvas.height*y, canvas.width*w, canvas.height*h).data;
+        let count = 0;
+        for (let i=0; i<area.length; i+=4) if (area[i]>175 && area[i+1]>125 && area[i+2]<135) count++;
+        return count;
+      }
       for (let t = .1; t < video.duration - .01; t += .15) {
         await new Promise(ok => { video.onseeked = ok; video.currentTime = t; });
         ctx.drawImage(video,0,0);
-        const area=ctx.getImageData(canvas.width*.20, canvas.height*.45, canvas.width*.48, Math.max(4,canvas.height*.10)).data;
-        let count = 0;
-        for(let i=0;i<area.length;i+=4) if(area[i]>175 && area[i+1]>125 && area[i+2]<135) count++;
-        yellow.push(count);
+        ink.push(yellow(.20, .45, .48, .10));
+        text.push(yellow(.225, .18, .195, .095));
       }
-      return { w:canvas.width,h:canvas.height,duration:video.duration,yellow };
+      return { w:canvas.width,h:canvas.height,duration:video.duration,ink,text };
     } finally { URL.revokeObjectURL(url); }
   },bytes.toString("base64"));
   assert.deepEqual([actual.w,actual.h],[width,height]); assert.ok(Math.abs(actual.duration-duration) < .02);
-  assert.ok(Math.max(...actual.yellow) > Math.max(actual.yellow[0], actual.yellow.at(-1)) + 15, JSON.stringify(actual));
+  for (const samples of [actual.ink, actual.text])
+    assert.ok(Math.max(...samples) > Math.max(samples[0], samples.at(-1)) + 15, JSON.stringify(actual));
   assert.equal(await page.evaluate(() => window.lastTrack.readyState), "ended");
   await selectCatalog("cloud:clark.cloud");
   // Sample a screen pixel tied to the active tab at both ends of a single native recording.
@@ -232,13 +268,19 @@ try {
   const about = page.getByRole("dialog", { name: "О программе E3D Viewer" });
   await about.getByRole("button", { name:"Управление", exact:true }).click();
   await checkBar("Маркер");
-  await line(about.getByLabel("Рисование поверх Viewer"), [.42,.41], [.5,.41]);
+  // Change tools while the pencil is down, then type over the dialog.
+  await page.mouse.move(530, 330); await page.mouse.down(); await page.mouse.move(600, 330);
+  await page.keyboard.press("Control+e"); await page.mouse.up(); await checkBar("Текст");
+  await line(about.getByLabel("Рисование поверх Viewer"), [.42,.41], [.42,.41]);
+  await page.keyboard.insertText("Окно");
   await about.getByRole("button", { name:"Закрыть", exact:true }).click();
   await about.waitFor({ state: "hidden" });
-  await button("Маркер").click(); await button("Ластик").click();
+  await checkBar("Текст");
+  await button("Текст").click(); await button("Ластик").click();
   await page.getByRole("button", { name: /^Что нового/ }).click();
   const news = page.getByRole("dialog", { name: "Что нового в Clark" });
-  await page.keyboard.press("Control+e"); await page.keyboard.press("Control+e"); await checkBar("Ластик");
+  await page.keyboard.press("Control+e"); await page.keyboard.press("Control+e"); await checkBar("Текст");
+  await page.keyboard.press("Control+e"); await checkBar("Ластик");
   await news.getByRole("button", { name: "Закрыть уведомления" }).click();
   await news.waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => window.lastTrack.readyState), "live");
@@ -259,5 +301,5 @@ try {
   }));
   await about.getByRole("button", {name:"Закрыть",exact:true}).click();
   assert.deepEqual(failures,[]);
-  console.log(`OK · ${native ? "browser tab" : "test pattern"} · ${source.join("×")} → ${actual.w}×${actual.h} · live ink drawn and erased, three modes, crop reset, separate capture per clip`);
+  console.log(`OK · ${native ? "browser tab" : "test pattern"} · ${source.join("×")} → ${actual.w}×${actual.h} · four modes and cursors, stroke and text drawn and erased in decoded WebM, crop reset, separate capture per clip`);
 } finally { await browser?.close(); await server.close(); }

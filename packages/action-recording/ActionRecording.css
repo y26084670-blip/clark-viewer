@@ -1,6 +1,13 @@
-.action-live-layer { position: fixed; inset: 0; z-index: 2147483644; pointer-events: none; }
+.action-live-layer { position: fixed; inset: 0; z-index: 2147483644; pointer-events: none; overflow: clip; }
 .action-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .action-ink-active { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.action-ink[data-mode="marker"] { cursor: url("./cursor-pencil.svg") 3 26, crosshair; }
+.action-ink[data-mode="text"] { cursor: text; }
+.action-ink[data-mode="eraser"] { cursor: url("./cursor-eraser.svg") 7 24, crosshair; }
+#action-recording-text {
+  all: unset; position: absolute; display: block; box-sizing: border-box; width: 4px;
+  pointer-events: auto; cursor: text; caret-color: currentColor; text-align: left;
+}
 .action-live-bar, .action-notice {
   position: fixed; z-index: 2147483645; right: 8px; top: 5px;
   display: flex; align-items: center; flex-wrap: wrap; gap: 5px; max-width: calc(100vw - 16px);

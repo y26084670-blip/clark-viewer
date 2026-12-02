@@ -1,47 +1,27 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { movieTimestamp } from "./timestamp.js";
 import { actionFilePrefixes, actionFilename, matchesActionFilename, clamp, exportActionClip, pixelCrop } from "./actionVideo.js";
 import { StrokeLayer } from "./StrokeLayer.jsx";
 
-const modes = [
-  ["control", "Просмотр", "Просмотреть запись и выбрать момент на шкале"],
-  ["marker", "Маркер", "Нарисовать пометку на кадре и задать интервал её показа"],
-  ["eraser", "Ластик", "Удалить штрих, добавленный в предпросмотре"],
-  ["crop", "Кадрировать", "Выделить прямоугольную область для всех кадров сохраняемого видео"],
-];
 const seconds = ms => (ms / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 
 export function ActionRecordingPreview(props) {
   const clip = props.clip, url = URL.createObjectURL(clip.blob), length = clip.durationMs;
   const [name, setName] = createSignal(movieTimestamp(clip.date));
-  const [mode, setMode] = createSignal("control"), [time, setTime] = createSignal(0), [playing, setPlaying] = createSignal(false);
+  const [time, setTime] = createSignal(0), [playing, setPlaying] = createSignal(false);
   const [size, setSize] = createSignal(null), [crop, setCrop] = createSignal(null);
-  const [marks, setMarks] = createSignal([]), [selected, select] = createSignal(null);
+  const [cropping, setCropping] = createSignal(false);
   const [saving, setSaving] = createSignal(false), [progress, setProgress] = createSignal(null), [error, setError] = createSignal("");
-  let dialog, video, input, job, disposed = false, nextId = 0;
-  const current = () => marks().find(m => m.id === selected());
-  const visible = () => marks().filter(m => m.from <= time() && time() < m.to);
+  let dialog, video, input, job, disposed = false;
   const output = () => size() && pixelCrop(crop(), ...size());
   const prefix = actionFilePrefixes[props.application];
   const filename = () => actionFilename(prefix, name());
   function syncTime() { setTime(clamp(Math.round(video.currentTime * 1000), 0, length)); }
   function seek(t) { video.pause(); setTime(t); video.currentTime = t / 1000; }
-  function chooseMode(value) { video.pause(); setMode(value); }
-  function add(mark) {
-    const id = ++nextId, from = Math.min(time(), length - 1);
-    if (time() === length) seek(from);
-    setMarks(list => [...list, { ...mark, id, from, to: length }]); select(id);
-  }
-  function remove(id) { setMarks(list => list.filter(m => m.id !== id)); if (selected() === id) select(null); }
-  function interval(key, event) {
-    const mark = current(), value = event.currentTarget.valueAsNumber;
-    if (!mark) return;
-    if (Number.isFinite(value)) {
-      const ms = Math.round(value * 1000);
-      const time = key === "from" ? clamp(ms, 0, mark.to - 1) : clamp(ms, mark.from + 1, length);
-      setMarks(list => list.map(m => m.id === mark.id ? { ...m, [key]: time } : m));
-    }
-    event.currentTarget.value = String(current()[key] / 1000);
+  function toggleCrop() {
+    video.pause();
+    if (cropping()) setCrop(null);
+    setCropping(active => !active);
   }
   function cancel() {
     if (saving()) job?.abort();
@@ -63,7 +43,7 @@ export function ActionRecordingPreview(props) {
       });
       if (handle && !matchesActionFilename(prefix, handle.name))
         throw new Error(`Сохраните файл с префиксом ${prefix} и расширением .webm.`);
-      const blob = await exportActionClip(clip, url, crop(), marks(), abort.signal, setProgress, props.createEncoder);
+      const blob = await exportActionClip(clip, url, crop(), [], abort.signal, setProgress, props.createEncoder);
       abort.signal.throwIfAborted();
       if (handle) {
         writer = await handle.createWritable();
@@ -99,8 +79,10 @@ export function ActionRecordingPreview(props) {
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onSeeked={syncTime}
         onEnded={() => { setPlaying(false); setTime(length); }}
         onError={() => setError("Браузер не смог открыть предпросмотр WebM.")} />
-      <StrokeLayer label="Пометки и рамка кадрирования" mode={saving() ? "control" : mode()} marks={visible()} crop={crop()}
-        onInteract={() => video.pause()} onAdd={add} onErase={remove} onCrop={setCrop} />
+      <Show when={cropping()}>
+        <StrokeLayer label="Рамка кадрирования" mode={saving() ? "control" : "crop"} marks={[]} crop={crop()}
+          onInteract={() => video.pause()} onCrop={setCrop} />
+      </Show>
     </div>
     <fieldset disabled={saving()} class="action-controls">
       <div class="action-transport">
@@ -113,29 +95,13 @@ export function ActionRecordingPreview(props) {
         <output>{seconds(time())} / {seconds(length)} с</output>
       </div>
       <div class="action-tools" role="group" aria-label="Правка записи">
-        <For each={modes}>{([key, label, title]) => <button type="button" title={title}
-          disabled={!size() || (key === "eraser" && !visible().length)}
-          aria-pressed={mode() === key} onClick={() => chooseMode(key)}>{label}</button>}</For>
+        <button type="button" disabled={!size()} aria-pressed={cropping()} aria-describedby="action-crop-help"
+          onClick={toggleCrop}>Кадрировать</button>
+        <span class="action-help" id="action-crop-help">Обведите мышью область, которую нужно оставить во всём ролике. Рамку можно перетащить за середину или изменить за угол. Повторное нажатие вернёт полный кадр.</span>
       </div>
-      <Show when={mode() === "crop"}>
-        <p class="action-help">Обведите мышью область, которую нужно оставить во всём ролике. Рамку можно перетащить за середину или изменить за угол.</p>
-      </Show>
-      <Show when={size() && (mode() === "crop" || crop())}>
+      <Show when={size()}>
         <div class="action-crop-info">
           <span>Размер сохраняемого кадра <output aria-label="Размер сохраняемого кадра">{output().w} × {output().h}</output> пикс.</span>
-          <Show when={crop()}><button type="button" onClick={() => setCrop(null)}>Сбросить рамку</button></Show>
-        </div>
-      </Show>
-      <Show when={marks().length}>
-        <div class="action-mark-times">
-          <label>Пометка <select value={selected() ?? ""} onChange={e => { video.pause(); select(Number(e.currentTarget.value)); }}>
-            <option value="">Выберите</option><For each={marks()}>{m => <option value={m.id}>{m.id}</option>}</For>
-          </select></label>
-          <Show when={current()}><label>С, с <input type="number" step=".001" min="0" max={length/1000}
-            value={current().from/1000} onChange={e => interval("from", e)} /></label>
-            <label>До, с <input type="number" step=".001" min="0" max={length/1000}
-              value={current().to/1000} onChange={e => interval("to", e)} /></label>
-            <button type="button" onClick={() => remove(selected())}>Удалить пометку</button></Show>
         </div>
       </Show>
       <label class="action-filename">Имя файла

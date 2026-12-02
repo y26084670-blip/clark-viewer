@@ -48,7 +48,7 @@ function tabError(failure) {
   </div>;
 }
 export default function App() {
-  let workspace, actionRecording, actionToolbar;
+  let workspace, actionRecording;
   const [actionPhase, setActionPhase] = createSignal("idle");
   onMount(() => {
     // Load all lazy tab chunks while this HTML version is current. This keeps
@@ -207,7 +207,6 @@ export default function App() {
     <header class="task-info-bar">
       <span class="program-name">E3D Viewer</span>
       <div class="task-path" title={path()}>{path() || "Задание не загружено"}</div>
-      <div class="action-toolbar-slot" ref={actionToolbar} />
       <WhatsNewDialog app="viewer" />
       <AboutDialog />
     </header>
@@ -254,7 +253,7 @@ export default function App() {
         </Show>
       </Show>
     </main>
-    <ActionRecording application="Viewer" createEncoder={createMovieWebmEncoder} toolbarSlot={() => actionToolbar} catalogRoot={catalogRoot()} bind={value => { actionRecording = value; }} onPhase={setActionPhase} />
+    <ActionRecording application="Viewer" createEncoder={createMovieWebmEncoder} catalogRoot={catalogRoot()} bind={value => { actionRecording = value; }} onPhase={setActionPhase} />
     <Portal><TaskResultsComparisonDialog request={comparisonRequest()} onClose={closeComparison} /></Portal>
     <Portal><TaskProtocolDialog open={Boolean(protocolRequest())} task={protocolRequest()?.task}
       initialFilename={protocolRequest()?.filename ?? ""} entries={protocolDialogEntries()} session={protocolSession()}

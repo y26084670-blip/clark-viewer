@@ -114,9 +114,16 @@ try {
     assert.ok(helpBox.x >= buttonBox.x + buttonBox.width && helpBox.y < buttonBox.y + buttonBox.height);
   }
   async function start() {
+    const tabs = page.locator(".tabs-header"), workspace = page.locator("main.tabs-body");
+    const before = [await tabs.boundingBox(), await workspace.boundingBox()];
     await page.getByRole("button", { name: /^Инструменты/ }).click();
     await page.getByRole("menuitem", { name: "Записать действия", exact: true }).click();
     await checkBar("Управление");
+    assert.deepEqual([await tabs.boundingBox(), await workspace.boundingBox()], before);
+    const bar = await liveControls.boundingBox(), path = await page.locator(".task-path").boundingBox();
+    const center = page.viewportSize().width / 2;
+    assert.ok(Math.abs(bar.x + bar.width/2 - center) < 1 && bar.y === 0);
+    assert.ok(path.x <= center && center <= path.x + path.width && bar.y <= path.y);
   }
   async function line(layer, from, to) {
     const rect = await layer.boundingBox();
@@ -266,6 +273,31 @@ try {
   assert.equal(await review.isVisible(), false);
   await button("О программе").click();
   const about = page.getByRole("dialog", { name: "О программе E3D Viewer" });
+  await about.waitFor();
+  const controlRects = () => liveControls.locator("button, kbd").evaluateAll(nodes => nodes.map(node => {
+    const {x,y,width,height} = node.getBoundingClientRect();
+    return [x/innerWidth, y/innerHeight, width/innerWidth, height/innerHeight];
+  }));
+  const positions = [await controlRects()];
+  const original = await liveControls.boundingBox(), help = await liveControls.locator("span").boundingBox();
+  const x = help.x + help.width/2, y = help.y + help.height/2;
+  const dx = 48 - original.x, dy = 520 - original.y;
+  await page.waitForTimeout(600);
+  await page.mouse.move(x, y); await page.mouse.down();
+  await page.mouse.move(x+dx/2, y+dy/2, {steps:6}); positions.push(await controlRects());
+  await page.waitForTimeout(600);
+  await page.mouse.move(x+dx, y+dy, {steps:6}); await page.mouse.up();
+  positions.push(await controlRects());
+  const moved = await liveControls.boundingBox();
+  assert.ok(Math.abs(moved.x-48) < 1 && Math.abs(moved.y-520) < 1);
+  assert.deepEqual([moved.width,moved.height], [original.width,original.height]);
+  await checkBar("Управление");
+  if (!native) {
+    await page.setViewportSize({width:365,height:320});
+    const small = await liveControls.boundingBox();
+    assert.ok(small.x >= 0 && small.y >= 0 && small.x+small.width <= 366 && small.y+small.height <= 321);
+    await page.setViewportSize({width:1280,height:800});
+  }
   await about.getByRole("button", { name:"Управление", exact:true }).click();
   await checkBar("Маркер");
   // Change tools while the pencil is down, then type over the dialog.
@@ -276,6 +308,8 @@ try {
   await about.getByRole("button", { name:"Закрыть", exact:true }).click();
   await about.waitFor({ state: "hidden" });
   await checkBar("Текст");
+  const afterDialog = await liveControls.boundingBox();
+  assert.ok(Math.abs(afterDialog.x-moved.x) < 1 && Math.abs(afterDialog.y-moved.y) < 1);
   await button("Текст").click(); await button("Ластик").click();
   await page.getByRole("button", { name: /^Что нового/ }).click();
   const news = page.getByRole("dialog", { name: "Что нового в Clark" });
@@ -295,11 +329,35 @@ try {
     return options.startIn.getFileHandle(options.suggestedName, {create:true});
   }; });
   await inReview("Сохранить WebM").click(); await review.waitFor({state:"hidden"});
-  assert.ok(await page.evaluate(async () => {
+  const panelFrames = await page.evaluate(async ({ native, positions }) => {
     const file = await (await window.catalogA.getFileHandle("USER_VIEWER_Окно.webm")).getFile();
-    return file.size > 200 && (new DataView(await file.slice(0,4).arrayBuffer())).getUint32(0) === 0x1a45dfa3;
-  }));
+    if (file.size < 200 || new DataView(await file.slice(0,4).arrayBuffer()).getUint32(0) !== 0x1a45dfa3)
+      throw new Error("Missing WebM recording");
+    if (!native) return [];
+    const url = URL.createObjectURL(file), video = document.createElement("video");
+    try {
+      await new Promise((ok,no) => { video.onloadeddata=ok; video.onerror=no; video.src=url; });
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d", {willReadFrequently:true});
+      function hasYellow([x,y,w,h]) {
+        const area = ctx.getImageData(x*canvas.width,y*canvas.height,w*canvas.width,h*canvas.height).data;
+        let count = 0;
+        for (let i=0; i<area.length; i+=4) if (area[i]>175 && area[i+1]>125 && area[i+2]<135) count++;
+        return count >= 5;
+      }
+      const seen = [];
+      for (let t=.1; t<video.duration && seen.length<positions.length; t+=.16) {
+        await new Promise(ok => { video.onseeked=ok; video.currentTime=t; });
+        ctx.drawImage(video,0,0);
+        const visible = positions.map(rects => rects.every(hasYellow));
+        if (visible[seen.length] && visible.filter(Boolean).length === 1) seen.push(t);
+      }
+      return seen;
+    } finally { URL.revokeObjectURL(url); }
+  }, { native, positions });
+  if (native) assert.equal(panelFrames.length, 3, `Toolbar at start, during drag and after release: ${panelFrames}`);
   await about.getByRole("button", {name:"Закрыть",exact:true}).click();
   assert.deepEqual(failures,[]);
-  console.log(`OK · ${native ? "browser tab" : "test pattern"} · ${source.join("×")} → ${actual.w}×${actual.h} · four modes and cursors, stroke and text drawn and erased in decoded WebM, crop reset, separate capture per clip`);
+  console.log(`OK · ${native ? "browser tab" : "test pattern"} · ${source.join("×")} → ${actual.w}×${actual.h} · four modes, live ink, floating toolbar, unchanged layout${native ? " · toolbar in saved WebM at "+panelFrames.map(t=>t.toFixed(2)).join(", ")+" s" : ""}`);
 } finally { await browser?.close(); await server.close(); }

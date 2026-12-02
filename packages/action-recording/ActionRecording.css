@@ -14,11 +14,17 @@
   padding: 4px 7px; color: #eef4f8; background: #20262df2; border: 1px solid #72818d;
   border-radius: 5px; box-shadow: 0 2px 6px #0005; font: 13px/1.35 system-ui, sans-serif; color-scheme: dark;
 }
-.action-toolbar-slot:empty { display: none; }
 .action-live-bar, .action-tools { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px; }
-.action-live-bar { width: max-content; box-sizing: border-box; white-space: normal; }
-.action-live-bar > button { box-sizing: border-box; min-width: 7em; min-height: 32px; margin: 0; font: inherit; }
-.action-toolbar-slot .action-live-bar { position: relative; inset: auto; }
+.action-live-bar {
+  inset: 0 auto auto 0; z-index: 2147483647;
+  width: max-content; box-sizing: border-box; white-space: normal;
+  /* Percentages in translate refer to the toolbar, so it stays inside the viewport after resizing. */
+  translate: clamp(0px, var(--bar-x, calc(50vw - 50%)), calc(100vw - 100%))
+             clamp(0px, var(--bar-y, 0px), calc(100dvh - 100%));
+  cursor: grab; touch-action: none; user-select: none;
+}
+.action-live-bar:active { cursor: grabbing; }
+.action-live-bar > button { box-sizing: border-box; min-width: 7em; min-height: 32px; margin: 0; font: inherit; cursor: pointer; }
 .action-notice { top: auto; bottom: 10px; }
 .action-live-bar > button, .action-notice button, .action-review button {
   padding: 3px 6px; color: #eef4f8; background: #303940; border: 1px solid #75828c; border-radius: 3px;

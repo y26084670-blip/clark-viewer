@@ -13,6 +13,34 @@ const recordingModes = [
   { tool: "eraser", label: "Ластик" },
 ];
 
+function RecordingToolbar(props) {
+  let drag;
+  function startDrag(event) {
+    if (drag || !event.isPrimary || event.button !== 0 || event.target.closest("button")) return;
+    event.preventDefault();
+    const bar = event.currentTarget, rect = bar.getBoundingClientRect();
+    drag = { id: event.pointerId, offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top };
+    bar.setPointerCapture(event.pointerId);
+  }
+  function moveDrag(event) {
+    if (drag?.id !== event.pointerId) return;
+    const bar = event.currentTarget;
+    bar.style.setProperty("--bar-x", `${event.clientX - drag.offsetX}px`);
+    bar.style.setProperty("--bar-y", `${event.clientY - drag.offsetY}px`);
+  }
+  function endDrag(event) {
+    if (drag?.id === event.pointerId) drag = null;
+  }
+  return <div class="action-live-bar" role="group" aria-label="Запись действий"
+    title="Перетащите панель за подсказку или рамку"
+    on:pointerdown={startDrag} on:pointermove={moveDrag} on:pointerup={endDrag}
+    on:pointercancel={endDrag} on:lostpointercapture={endDrag}>
+    <button id="action-recording-mode" type="button" title="Переключить режим записи" aria-keyshortcuts="Control+E"
+      aria-describedby="action-mode-help" onClick={props.onCycle}>{props.label}</button>
+    <span id="action-mode-help">переключение режимов: <kbd>Ctrl-E</kbd>, стоп: <kbd>Esc</kbd></span>
+  </div>;
+}
+
 export function ActionRecording(props) {
   const [phase, setPhase] = createSignal("idle"), [modeIndex, setModeIndex] = createSignal(0);
   const [marks, setMarks] = createSignal([]), [clip, setClip] = createSignal(null), [error, setError] = createSignal("");
@@ -79,7 +107,7 @@ export function ActionRecording(props) {
     document.title = "● Запись · Esc — завершить | " + old;
     onCleanup(() => { document.title = old; });
   });
-  // Put the pen above application dialogs as well as over the 3D canvas.
+  // Keep the ink and toolbar in the captured document, including its active modal.
   createEffect(() => {
     if (phase() !== "recording") return;
     const followDialog = () => {
@@ -92,16 +120,11 @@ export function ActionRecording(props) {
     onCleanup(() => observer.disconnect());
   });
   return <>
-    <Show when={phase() === "recording"}><Portal mount={overlayParent()}>
+    <Show when={phase() === "recording"}><Portal mount={overlayParent()} ref={host => { host.style.display = "contents"; }}>
       <div class="action-live-layer"><StrokeLayer label={`Рисование поверх ${props.application}`} mode={mode().tool} marks={marks()}
         onAdd={mark => setMarks(list => [...list, { ...mark, id: ++nextId }])}
         onErase={id => setMarks(list => list.filter(m => m.id !== id))} /></div>
-    </Portal><Portal mount={overlayParent() === document.body ? props.toolbarSlot() : overlayParent()}>
-      <div class="action-live-bar" role="group" aria-label="Запись действий">
-        <button id="action-recording-mode" type="button" title="Переключить режим записи" aria-keyshortcuts="Control+E"
-          aria-describedby="action-mode-help" onClick={cycleMode}>{mode().label}</button>
-        <span id="action-mode-help">переключение режимов: <kbd>Ctrl-E</kbd>, стоп: <kbd>Esc</kbd></span>
-      </div>
+      <RecordingToolbar label={mode().label} onCycle={cycleMode} />
     </Portal></Show>
     <Show when={phase() === "finishing"}><Portal><div class="action-notice" role="status">Подготовка записи…</div></Portal></Show>
     <Show when={phase() === "review" && clip()} keyed>{result => <Portal>

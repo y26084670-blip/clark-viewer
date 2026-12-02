@@ -16,6 +16,10 @@
 .action-live-bar > button, .action-notice button, .action-review button {
   padding: 3px 6px; color: #eef4f8; background: #303940; border: 1px solid #75828c; border-radius: 3px;
 }
+/* The recording toolbar also lives inside dialogs that set their own button colors. */
+#action-recording-mode, .action-live-bar kbd { color: #ffd346; }
+#action-recording-mode { border-color: currentColor; }
+.action-live-bar kbd { font: inherit; white-space: nowrap; }
 .action-tools button[aria-pressed=true] { background: #245778; border-color: #9acff1; }
 .action-review { width: min(840px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); box-sizing: border-box; overflow: auto;
   padding: 18px; border: 1px solid #596773; border-radius: 8px; background: #20262d; color: #f0f4f7; color-scheme: dark; font: 16px/1.35 Arial, sans-serif; }
@@ -25,6 +29,7 @@
 .action-review button { min-height: 32px; cursor: pointer; }
 .action-review button:disabled { opacity: .55; cursor: default; }
 .action-review :focus-visible, .action-live-bar :focus-visible { outline: 2px solid #92c9ff; outline-offset: 2px; }
+#action-recording-mode:focus-visible { outline-color: currentColor; }
 .action-help { color: #c3cfd8; font-size: .875rem; margin: 8px 0; }
 .action-error { color: #ffaaa3; overflow-wrap: anywhere; }
 .action-video-stage { position: relative; margin-inline: auto; line-height: 0; background: #14191e; }

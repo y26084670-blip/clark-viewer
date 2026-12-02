@@ -355,7 +355,11 @@ try {
       function hasYellow([x,y,w,h]) {
         const area = ctx.getImageData(x*canvas.width,y*canvas.height,w*canvas.width,h*canvas.height).data;
         let count = 0;
-        for (let i=0; i<area.length; i+=4) if (area[i]>175 && area[i+1]>125 && area[i+2]<135) count++;
+        // VP9 blends chroma on thin text and borders; measure their yellow contrast.
+        for (let i=0; i<area.length; i+=4) {
+          const r=area[i], g=area[i+1], b=area[i+2];
+          if (r>160 && g>120 && r>=g && r-b>45 && g-b>30) count++;
+        }
         return count >= 5;
       }
       const seen = [];

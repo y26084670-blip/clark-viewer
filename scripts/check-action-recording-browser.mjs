@@ -72,6 +72,14 @@ try {
     const disk = await navigator.storage.getDirectory();
     window.catalogA = await disk.getDirectoryHandle("clark.a", { create: true });
     window.catalogB = await disk.getDirectoryHandle("clark.b", { create: true });
+    const project = await window.catalogA.getDirectoryHandle("Проверка панели", {create:true});
+    const task = await project.getDirectoryHandle("Положение панели", {create:true});
+    const input = await task.getDirectoryHandle("input3XX", {create:true});
+    const kv = { name:"Брусок", geoType:2, geo:[20,2,3,...Array(21).fill(0)], dr:[0,0,0], dp:[1,1,1] };
+    for (const [name,value] of [["general.txt",{countTimeSteps:0,timeStep:.1}], ["kvs.txt",kv]]) {
+      const writer = await (await input.getFileHandle(name, {create:true})).createWritable();
+      await writer.write(JSON.stringify(value)); await writer.close();
+    }
     window.showDirectoryPicker = async () => disk;
   });
   const diskDialog = page.getByRole("dialog", { name: "Доступ к проектам" });
@@ -267,6 +275,10 @@ try {
   assert.equal(await page.evaluate(() => window.pickerCalls),2);
   assert.equal(await page.evaluate(() => window.lastTrack.readyState),"ended");
   await tab("Выбор задания").click(); await selectCatalog("clark.a");
+  await page.locator("#listProject").selectOption("Проверка панели");
+  await page.getByText("Положение панели", {exact:true}).click();
+  await button("Загрузить для просмотра").click();
+  await page.waitForFunction(() => document.querySelector(".task-path")?.textContent.includes("Положение панели"));
   await start();
   await tab("Поле на линиях").click(); await tab("Графики").click();
   await checkBar("Управление");

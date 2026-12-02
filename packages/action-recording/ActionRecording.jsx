@@ -97,9 +97,9 @@ export function ActionRecording(props) {
         onErase={id => setMarks(list => list.filter(m => m.id !== id))} /></div>
     </Portal><Portal mount={overlayParent() === document.body ? props.toolbarSlot() : overlayParent()}>
       <div class="action-live-bar" role="group" aria-label="Запись действий">
-        <button type="button" title="Переключить режим записи" aria-keyshortcuts="Control+E"
+        <button id="action-recording-mode" type="button" title="Переключить режим записи" aria-keyshortcuts="Control+E"
           aria-describedby="action-mode-help" onClick={cycleMode}>{mode().label}</button>
-        <span id="action-mode-help">переключение режимов: Ctrl-E, стоп: Esc</span>
+        <span id="action-mode-help">переключение режимов: <kbd>Ctrl-E</kbd>, стоп: <kbd>Esc</kbd></span>
       </div>
     </Portal></Show>
     <Show when={phase() === "finishing"}><Portal><div class="action-notice" role="status">Подготовка записи…</div></Portal></Show>

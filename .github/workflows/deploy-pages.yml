@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write
     env:
       PAGES_ARTIFACT: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     outputs:
@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -43,7 +45,25 @@ jobs:
         run: npm run build:pages
 
       - name: Package the same GUI for LAN distribution
-        run: python3 scripts/package-gui.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./dist/clark-gui.json').version")"
+          [[ "$version" =~ ^5\.[0-9]+\.[0-9]+$ ]]
+          tag="gui-v$version"
+          # A repeated Pages deploy (for example, documentation only) must
+          # keep the digest of the already published package of this version.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release download "$tag" --pattern clark-release.json --dir dist
+          else
+            python3 scripts/package-gui.py
+            mv dist/CLARK-Viewer.zip "$RUNNER_TEMP/"
+            gh release create "$tag" "$RUNNER_TEMP/CLARK-Viewer.zip" dist/clark-release.json \
+              --target "$GITHUB_SHA" --title "CLARK Viewer $version" \
+              --notes "Сборка Viewer для локального сайта CLARK. Контрольная сумма SHA-256 приведена в clark-release.json."
+          fi
 
       - name: Upload the Pages artifact
         id: upload

@@ -482,7 +482,7 @@ Ctrl приоритет имеет Shift. Enter с горизонтальной 
 Проверки: `npm test`. Сборки: `npm run build:release` и `npm run build:pages`.
 `npm run build:pages` создаёт один комплект для GitHub Pages и локального сайта Caddy.
 В GitHub Actions `scripts/package-gui.py` упаковывает этот комплект в
-`CLARK-Viewer.zip`. [Описание выпуска](https://y26084670-blip.github.io/clark-viewer/clark-release.json)
+`CLARK-Viewer.zip` для [GitHub Releases](https://github.com/y26084670-blip/clark-viewer/releases) под тегом `gui-v<версия>`. [Описание выпуска](https://y26084670-blip.github.io/clark-viewer/clark-release.json)
 содержит имя файла, размер и SHA-256. На узле Caddy приложения размещаются
 рядом в `/clark-viewer/` и `/clark-editor/`. [Порядок установки](https://github.com/y26084670-blip/solver/blob/main/components/JobServer/README.md).
 Сборки выводят итоговое время в минутах, включая завершение с ошибкой;

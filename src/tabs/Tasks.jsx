@@ -4,7 +4,7 @@ import { readTaskDirectoryLists } from "../services/taskDirectoryRefresh.js";
 import { batch, createEffect, createSignal, For, Show, onCleanup, onMount } from "solid-js";
 import { createLastOpenedTaskHistory, sortTaskDirectories } from "../services/taskLastOpenedService.js";
 import { listProjectCatalogs, readProjectDisk, saveProjectDisk, watchProjectDisk, projectDiskPermission } from "../services/projectDiskAccessService.js";
-import { createTaskSelectionChannel, readTaskSelection } from "../services/taskSelectionChannel.js";
+import { createTaskSelectionChannel, pairedAppHref, readTaskSelection } from "../services/taskSelectionChannel.js";
 import { loadTaskInput, readTaskSummaries } from "../services/taskLoadService.js";
 import { useAsyncResult } from "../services/results/resultRequests.js";
 import { buildGeometryScene } from "../services/visualization/geometrySceneModel.js";
@@ -298,7 +298,7 @@ export function Tasks(props) {
       <div class="task-browser-content">
         <div class="task-list-heading">
           <label class="field-label" for="projectCatalog">Каталоги с проектами</label>
-          <a class="task-app-link" href="https://y26084670-blip.github.io/clark-editor/"
+          <a class="task-app-link" href={pairedAppHref("viewer", import.meta.env.BASE_URL)}
             target="_blank" rel="noopener noreferrer" title="Открыть Editor в новой вкладке"
             aria-label="Открыть Editor в новой вкладке">Editor ↗</a>
         </div>

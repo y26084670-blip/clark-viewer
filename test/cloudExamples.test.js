@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCloudCatalogs, readZoneReport } from "../src/services/cloudExamples.js";
+import { buildCloudCatalogs, catalogDisplayName } from "../src/services/cloudExamples.js";
 import { listTaskProtocolDownloads } from "../src/services/protocol/protocolDownloads.js";
 
 const catalog = { directory: "clark.tests", name: "clark.tests_cloud" };
@@ -40,11 +40,8 @@ test("traversal, conflicting names and aliases are rejected before fetching", ()
   assert.throws(() => buildCloudCatalogs({ ...manifest([]), catalogs: [catalog] }, url));
 });
 
-test("a local task is marked red only after a positive native report", async () => {
-  const handle = { getFileHandle: async () => ({ getFile: async () => new File([
-    JSON.stringify({ version: 1, blocked: ["Проект/Тест"], unknown: ["Проект/Другой"] }),
-  ], "clark.file-zones.json") }) };
-  assert.deepEqual([...(await readZoneReport(handle)).blocked], ["проект/тест"]);
-  assert.equal((await readZoneReport({ ...handle, cloud: true })).blocked.size, 0);
-  assert.equal((await readZoneReport(null)).blocked.size, 0);
+test("local and cloud catalogs with the same directory name keep distinct labels", () => {
+  const [cloud] = buildCloudCatalogs(manifest([entry(prefix + "input3XX/general.txt")]), url);
+  assert.equal(catalogDisplayName({ name: catalog.directory }), catalog.directory);
+  assert.equal(catalogDisplayName(cloud.handle), catalog.name);
 });

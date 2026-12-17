@@ -36,6 +36,40 @@ try {
 
   await page.goto(url);
   await page.waitForFunction(() => window.diskFixture?.ready);
+  // An old full-task report can still list a task after Editor cleared its inputs.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Page.enable");
+  const zoneRequests = [];
+  cdp.on("Page.frameRequestedNavigation", ({ url }) => {
+    if (url.startsWith("clark://zones")) zoneRequests.push(url);
+  });
+  await page.evaluate(async () => {
+    const disk = await (await navigator.storage.getDirectory()).getDirectoryHandle("Viewer disk", { create: true });
+    const root = await disk.getDirectoryHandle("clark.viewer", { create: true });
+    const project = await root.getDirectoryHandle("Проект Viewer", { create: true });
+    const task = await project.getDirectoryHandle("Задание", { create: true });
+    await task.getDirectoryHandle("input3XX", { create: true });
+    const workspaceId = crypto.randomUUID();
+    const write = async (directory, name, data) => {
+      const stream = await (await directory.getFileHandle(name, { create: true })).createWritable();
+      await stream.write(data);
+      await stream.close();
+    };
+    await write(root, "clark.workspace.json", JSON.stringify({
+      schemaVersion: 1, workspaceId, bindingState: "bound", rootName: root.name, fileZonesVersion: 1,
+    }));
+    await write(root, "clark.file-zones.json", JSON.stringify({
+      version: 1, workspaceId, requestId: crypto.randomUUID(), blocked: ["Проект Viewer/Задание"], inputBlocked: [],
+    }));
+    window.addSolution = async () => write(await task.getDirectoryHandle("output3XX", { create: true }),
+      "_summary_out.txt", "STATUS = COMPLETED");
+    window.zoneReads = 0;
+    const getFileHandle = FileSystemDirectoryHandle.prototype.getFileHandle;
+    FileSystemDirectoryHandle.prototype.getFileHandle = function(name, options) {
+      if (name === "clark.file-zones.json") window.zoneReads++;
+      return getFileHandle.call(this, name, options);
+    };
+  });
   for (const mode of ["cancel", "denied", "disk"]) {
     await page.evaluate(mode => diskFixture.mode(mode), mode);
     await enter(picker);
@@ -48,6 +82,21 @@ try {
   await page.keyboard.press("Shift+Tab");
   await finish();
   console.log("PASS disk selection, cancellation, retry and Continue using Enter");
+
+  await page.locator("#listProject").selectOption("Проект Viewer");
+  const row = page.locator(".task-status-row").filter({ hasText: "Задание" });
+  await row.waitFor();
+  const solution = row.getByRole("img", { name: "Решение получено" });
+  assert.equal(await solution.count(), 0);
+  await page.evaluate(() => window.addSolution());
+  await page.getByRole("button", { name: "Обновить список заданий", exact: true }).click();
+  await solution.waitFor();
+  assert.equal(await page.evaluate(() => window.zoneReads), 0);
+  assert.deepEqual(zoneRequests, []);
+  assert.equal(await row.evaluate(el => el.classList.contains("is-zone-blocked")), false);
+  assert.equal(await row.getAttribute("title"), "Двойной щелчок — загрузить задание для просмотра");
+  await cdp.detach();
+  console.log("PASS task refresh detects a new solution without checking Windows file zones");
 
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#projectCatalog")?.value === "clark.viewer"

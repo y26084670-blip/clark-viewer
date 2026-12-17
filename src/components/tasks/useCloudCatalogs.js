@@ -1,31 +1,10 @@
-import { createEffect, createSignal, onMount, onCleanup } from "solid-js";
-import { loadCloudCatalogs, readZoneReport, zoneWorkspace } from "../../services/cloudExamples.js";
+import { createSignal, onMount, onCleanup } from "solid-js";
+import { loadCloudCatalogs } from "../../services/cloudExamples.js";
 
 export function useCloudCatalogs(app, root) {
   const [catalogs, setCatalogs] = createSignal([]);
   const [error, setError] = createSignal("");
-  const [zones, setZones] = createSignal(new Set());
   const controller = new AbortController();
-  let zoneRevision = 0, zonePoll = 0, workspace = "";
-  function stopPolling() { clearInterval(zonePoll); zonePoll = 0; }
-  async function refreshZones() {
-    const handle = root(), revision = ++zoneRevision;
-    const [report, bound] = await Promise.all([readZoneReport(handle), zoneWorkspace(handle)]);
-    if (!controller.signal.aborted && revision === zoneRevision && handle === root()) {
-      setZones(report.blocked); workspace = bound;
-    }
-    return report.request;
-  }
-  function checkZones() {
-    if (!workspace || root()?.cloud) return;
-    const request = crypto.randomUUID();
-    window.location.href = "clark://zones?" + new URLSearchParams({ workspace, request });
-    stopPolling();
-    const until = Date.now() + 120000;
-    zonePoll = window.setInterval(async () => {
-      if (await refreshZones() === request || Date.now() > until) stopPolling();
-    }, 1000);
-  }
   let catalogRequest;
   function refresh() {
     if (catalogRequest) return catalogRequest;
@@ -39,12 +18,10 @@ export function useCloudCatalogs(app, root) {
     }).finally(() => { catalogRequest = null; });
     return catalogRequest;
   }
-  createEffect(() => { root(); workspace = ""; stopPolling(); setZones(new Set()); void refreshZones(); });
-  onMount(() => { void refresh(); window.addEventListener("focus", refreshZones); });
-  onCleanup(() => { controller.abort(); stopPolling(); window.removeEventListener("focus", refreshZones); });
-  return { catalogs, error, refresh, refreshZones, checkZones,
+  onMount(() => { void refresh(); });
+  onCleanup(() => controller.abort());
+  return { catalogs, error, refresh,
     getCatalogs: () => catalogs().length ? catalogs() : refresh(),
     value: () => root()?.cloud ? "cloud:" + root().name : root()?.name ?? "",
-    blocked: (project, task) => !root()?.cloud && zones().has((project + "/" + task).normalize("NFC").toLowerCase()),
   };
 }

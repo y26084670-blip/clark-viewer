@@ -262,14 +262,14 @@ export function Tasks(props) {
         setProjects(snapshot.projects); setProject(snapshot.projectName);
         setTasks(snapshot.tasks); setCandidate(selected);
       });
-      await Promise.all([taskStatus.refresh(), cloud.refreshZones()]);
+      await taskStatus.refresh();
       if (!disposed && current === revision) await props.onTaskListRefresh?.();
     } catch (error) {
       if (!disposed && current === revision) setError(`Не удалось обновить список ${refreshProjects ? "проектов" : "заданий"}: ${error.message}`);
     } finally { if (!disposed) setBusy(false); }
   }
   const refreshProjects = () => refreshDirectoryLists(true);
-  const refreshTasks = () => { cloud.checkZones(); return refreshDirectoryLists(false); };
+  const refreshTasks = () => refreshDirectoryLists(false);
   const info = useAsyncResult(() => candidate(), async item => {
     const [summary, model] = await Promise.allSettled([readTaskSummaries(item.handle), loadTaskInput(item.handle)]);
     return { summary: summary.status === "fulfilled" ? summary.value : { input: summary.reason.message, output: summary.reason.message },
@@ -350,14 +350,14 @@ export function Tasks(props) {
         }}>
           <For each={tasks()}>{item => <div role="option" aria-selected={candidate()?.handle === item.handle}
             aria-disabled={browserBusy()} tabIndex={browserBusy() ? -1 : 0}
-            class="task-status-row" classList={{ selected: candidate()?.handle === item.handle, "is-zone-blocked": cloud.blocked(project(), item.name) }} onClick={() => { if (!browserBusy()) setCandidate({ ...item }); }}
+            class="task-status-row" classList={{ selected: candidate()?.handle === item.handle }} onClick={() => { if (!browserBusy()) setCandidate({ ...item }); }}
             onKeyDown={event => {
               if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                 event.preventDefault(); if (!browserBusy()) setCandidate({ ...item });
               }
             }}
             onDblClick={() => { if (candidate()?.handle === item.handle) void load(); }}
-            title={cloud.blocked(project(), item.name) ? "Windows обнаружила заблокированные файлы задания" : item.handle.cloud ? "Двойной щелчок — открыть результаты облачного задания" : "Двойной щелчок — загрузить задание для просмотра"}>
+            title={item.handle.cloud ? "Двойной щелчок — открыть результаты облачного задания" : "Двойной щелчок — загрузить задание для просмотра"}>
             <TaskStatusCells status={taskStatus(item.handle)} disabled={props.busy || browserBusy()}
               onOpenProtocols={() => { void openTestProtocols(item); }} /><span class="task-status-name">
               <span class="task-status-label"><Show when={isLastTask(item)}><LastOpenedTaskMarker label="Последнее открытое задание" /></Show>{item.name}</span>

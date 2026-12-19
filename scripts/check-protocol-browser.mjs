@@ -211,7 +211,7 @@ try {
 
   await close(); await page.evaluate(() => protocolFixture.removeResults());
   await page.reload(); await page.waitForFunction(() => window.protocolReady);
-  await page.getByRole('button', { name: 'Выбрать диск с проектами' }).click();
+  await page.getByRole('button', { name: 'Диск 1', exact: true }).click();
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await page.getByLabel('Список проектов', { exact: true }).selectOption('Project');
   await loadTask('Task A'); await tools();

@@ -172,40 +172,32 @@ export function Tasks(props) {
       if (accessIsCurrent(request)) setAccessNotice("Сохранённый диск недоступен. Выберите диск в окне «Доступ к проектам» после F5.");
     } finally { if (accessIsCurrent(request)) setAccessBusy(false); }
   }
-  async function allowDisk() {
-    if (props.busy || browserBusy() || !pendingDisk()) return;
-    const handle = pendingDisk(), request = ++pickRevision;
-    setAccessBusy(true); setAccessNotice("");
-    try {
-      const permission = await projectDiskPermission(handle, { request: true });
-      if (!accessIsCurrent(request)) return;
-      if (permission !== "granted") {
-        setAccessNotice("Доступ к диску не разрешён. Повторите разрешение или выберите диск в окне «Доступ к проектам» после F5."); return;
-      }
-      await openDisk(handle, request);
-      return accessIsCurrent(request);
-    } catch {
-      if (accessIsCurrent(request)) setAccessNotice("Не удалось открыть сохранённый диск. Выберите диск в окне «Доступ к проектам» после F5.");
-    } finally { if (accessIsCurrent(request)) setAccessBusy(false); }
-  }
-  async function pickRoot() {
+  async function pickRoot(saved = null) {
     if (props.busy || browserBusy() || diskPicked()) return;
-    if (!window.isSecureContext || typeof window.showDirectoryPicker !== "function") {
+    if (!window.isSecureContext || (!saved && typeof window.showDirectoryPicker !== "function")) {
       setError("Выбор каталога недоступен. Откройте приложение по HTTPS или localhost в Chrome либо Edge."); return;
     }
     const request = ++pickRevision;
-    setAccessBusy(true); setError("");
+    setAccessBusy(true); setAccessNotice(""); setError("");
     try {
-      const handle = await window.showDirectoryPicker({ id: "clark-project-disk", mode: "readwrite" });
+      if (saved && await projectDiskPermission(saved, { request: true }) !== "granted") {
+        throw new DOMException("Нет доступа к выбранному диску.", "NotAllowedError");
+      }
+      const handle = saved ?? await window.showDirectoryPicker({ id: "clark-project-disk", mode: "readwrite" });
       if (!accessIsCurrent(request)) return;
       await openDisk(handle, request);
       if (!accessIsCurrent(request)) return;
-      setDiskPicked(true);
       try { await saveProjectDisk(handle); }
-      catch { if (accessIsCurrent(request)) setAccessNotice("Диск открыт. Не удалось сохранить доступ; после перезагрузки выберите его снова."); }
-      return accessIsCurrent(request);
-    } catch (error) { if (accessIsCurrent(request) && error.name !== "AbortError") setError(error.message); }
-    finally { if (accessIsCurrent(request)) setAccessBusy(false); }
+      catch { if (accessIsCurrent(request)) setAccessNotice("Диск открыт. Не удалось сохранить доступ. После перезагрузки выберите его снова."); }
+      if (accessIsCurrent(request)) setDiskPicked(true);
+    } catch (error) {
+      if (!accessIsCurrent(request) || error.name === "AbortError") return;
+      if (saved) {
+        setAccessNotice(error.name === "NotAllowedError"
+          ? "Доступ к диску не разрешён. Подтвердите доступ при повторном выборе."
+          : "Не удалось открыть сохранённый диск. Проверьте подключение и повторите выбор.");
+      } else setError(error.message);
+    } finally { if (accessIsCurrent(request)) setAccessBusy(false); }
   }
   async function changeCatalog(name) {
     if (props.busy || browserBusy()) return;
@@ -292,8 +284,8 @@ export function Tasks(props) {
   }
   return <div class="tasks-layout">
     <ProjectDiskDialog open={accessOpen() && props.active !== false} busy={props.busy || accessBusy()}
-      picked={diskPicked()} count={catalogs().length} pending={pendingDisk()} notice={accessNotice() || error()}
-      onPick={pickRoot} onAllow={allowDisk} onClose={closeAccess} />
+      picked={diskPicked()} count={catalogs().length} disk={disk()} notice={accessNotice() || error()}
+      onPick={pickRoot} onClose={closeAccess} />
     <section class="task-browser-panel">
       <div class="task-browser-content">
         <div class="task-list-heading">
@@ -313,7 +305,7 @@ export function Tasks(props) {
             <Show when={cloud.error()}><span role="status">{cloud.error()} <button type="button" onClick={cloud.refresh}>Повторить</button></span></Show>
         </div>
         <Show when={pendingDisk() && !accessOpen()}><button type="button" class="folder-button" disabled={props.busy || browserBusy()}
-          onClick={allowDisk}>Разрешить доступ к диску «{pendingDisk().name}»</button></Show>
+          onClick={() => pickRoot(pendingDisk())}>Разрешить доступ к диску</button></Show>
         <Show when={accessNotice() && !accessOpen()}><div class="task-access-notice" role="status">{accessNotice()}</div></Show>
         <div class="root-name">{root() ? `Корневой каталог: ${catalogDisplayName(root())}` : "Каталог не выбран"}</div>
         <div class="task-list-heading task-project-heading">

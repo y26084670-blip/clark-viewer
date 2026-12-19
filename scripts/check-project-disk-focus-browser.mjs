@@ -18,14 +18,19 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.text().includes("will never be disposed")) errors.push(message.text());
+  });
   await page.route("**/__disk-focus*", route => route.fulfill({ contentType: "text/html",
     body: '<!doctype html><meta charset="utf-8"><div id="root"></div><script type="module" src="/test/browser/projectDisk.fixture.jsx"></script>' }));
   const url = `http://127.0.0.1:${server.httpServer.address().port}/__disk-focus`;
-  const picker = "Выбрать диск с проектами", proceed = "Продолжить", allow = "Разрешить доступ к диску «Диск Д»";
+  const picker = "Выбрать диск с проектами", proceed = "Продолжить", other = "Другой диск…";
   const dialog = page.locator(".task-disk-dialog");
+  const button = name => dialog.getByRole("button", { name, exact: true });
   const focused = name => page.waitForFunction(name => {
     const button = document.activeElement;
-    return button?.tagName === "BUTTON" && !button.disabled && button.textContent.trim() === name;
+    return button?.tagName === "BUTTON" && !button.disabled && button.textContent.trim() === name
+      && getComputedStyle(button).outlineStyle !== "none" && parseFloat(getComputedStyle(button).outlineWidth) >= 2;
   }, name);
   const enter = async name => { await focused(name); await page.keyboard.press("Enter"); };
   const finish = async () => {
@@ -102,9 +107,13 @@ try {
   await page.waitForFunction(() => document.querySelector("#projectCatalog")?.value === "clark.viewer"
     && !document.querySelector(".task-disk-dialog-actions button").disabled);
   assert.equal(await page.evaluate(() => diskFixture.calls.length), 0);
-  await enter(picker);
+  await focused("Диск 1");
+  assert.equal(await button(other).isEnabled(), true);
+  await button("Диск 1").click();
+  await focused(proceed);
+  assert.equal(await page.evaluate(() => diskFixture.calls.length), 0);
   await finish();
-  console.log("PASS F5 with a silently restored disk still focuses the picker");
+  console.log("PASS F5 focuses the recent disk, mouse selection focuses Continue without a system picker");
 
   await page.evaluate(async () => {
     const storage = await navigator.storage.getDirectory();
@@ -114,14 +123,16 @@ try {
     await saveProjectDisk(disk);
   });
   await page.goto(url + "?permission=prompt");
-  await dialog.getByRole("button", { name: allow }).waitFor();
-  await focused(picker);
-  await page.keyboard.press("Tab");
+  await focused("Диск 2");
+  assert.equal(await dialog.getByRole("button", { name: /Разрешить доступ к диску/ }).count(), 0);
+  assert.equal(await page.evaluate(() => diskFixture.requests.length), 0);
   await page.evaluate(() => diskFixture.requestResult("denied"));
-  await enter(allow);
+  await enter("Диск 2");
   await dialog.getByRole("status").filter({ hasText: "не разрешён" }).waitFor();
+  assert.equal(await button("Диск 1").isEnabled(), true);
+  assert.equal(await button(other).isEnabled(), true);
   await page.evaluate(() => diskFixture.requestResult("granted"));
-  await enter(allow);
+  await enter("Диск 2");
   await finish();
   assert.deepEqual(await page.evaluate(() => diskFixture.requests.map(request => request.active)), [true, true]);
   console.log("PASS saved-disk permission, denial and keyboard retry");
@@ -129,10 +140,35 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector("#projectCatalog")?.value === "clark.projects"
     && !document.querySelector(".task-disk-dialog-actions button").disabled);
+  await focused("Диск 2");
+  await page.evaluate(() => diskFixture.mode("cancel"));
+  await button(other).click();
+  await page.waitForFunction(() => diskFixture.calls.length === 1 && !document.querySelector(".task-disk-dialog-actions button").disabled);
+  assert.equal(await page.locator("#projectCatalog").inputValue(), "clark.projects");
+  await button("Диск 1").click();
+  await finish();
+  assert.equal(await page.locator("#projectCatalog").inputValue(), "clark.viewer");
+  await page.reload();
+  await focused("Диск 1");
+  assert.equal(await button("Диск 2").isEnabled(), true);
+  assert.equal(await page.evaluate(() => diskFixture.calls.length), 0);
+  console.log("PASS cancelling another disk keeps the selection and reopening preserves disk numbers after F5");
+  await button("Переименовать «Диск 2»").click();
+  const rename = page.getByRole("dialog", { name: "Подпись диска 2", exact: true });
+  await rename.getByRole("textbox").fill("E:");
+  await rename.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await focused("E:");
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#projectCatalog")?.value === "clark.viewer"
+    && !document.querySelector(".task-disk-dialog-actions button").disabled);
+  await focused("Диск 1");
+  assert.equal(await button("E:").isEnabled(), true);
+  assert.equal(await page.evaluate(() => diskFixture.calls.length), 0);
+  console.log("PASS renaming another disk survives F5 without changing the active disk");
   await page.evaluate(() => {
     window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Empty", { create: true });
   });
-  await enter(picker);
+  await button(other).click();
   await focused("Закрыть");
   assert.equal(await dialog.getByRole("button", { name: proceed }).isDisabled(), true);
   assert.deepEqual(errors, []);

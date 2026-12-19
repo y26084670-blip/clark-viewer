@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { catalogDisplayName } from "../src/services/cloudExamples.js";
-import { listProjectCatalogs } from "../src/services/projectDiskAccessService.js";
+import { listProjectCatalogs, projectDiskPermission } from "../src/services/projectDiskAccessService.js";
 import { sortTaskDirectories } from "../src/services/taskLastOpenedService.js";
 
 const source = await readFile(new URL("../src/tabs/Tasks.jsx", import.meta.url), "utf8");
@@ -12,7 +12,7 @@ assert.ok(start >= 0 && end > start);
 
 // Run the actual picker and directory enumeration without mounting unrelated JSX.
 const createPicker = new Function("dependencies", `
-    const { diskPicked, setDiskPicked } = dependencies;
+    const { diskPicked, setDiskPicked, projectDiskPermission } = dependencies;
     const { batch, onMount, accessBusy, setAccessBusy, setAccessNotice, disk, setDisk, pendingDisk, setPendingDisk, catalogs, setCatalogs, setLastTask, setLastTaskNotice, listProjectCatalogs, saveProjectDisk, props, window, root, setError, setRoot, setProjects, setProject, setTasks, setCandidate, browserBusy, onCleanup, lastTaskHistory, sortTaskDirectories, createTaskSelectionChannel } = dependencies;
     ${source.slice(start, end)}
     return pickRoot;
@@ -46,7 +46,8 @@ function runtime(picker, windowOverrides = {}) {
         browserBusy: () => state.galleryBusy,
         createTaskSelectionChannel: () => ({ dispose() {} }),
         onCleanup() {}, onMount() {}, batch: action => action(), sortTaskDirectories, listProjectCatalogs,
-        saveProjectDisk: async () => {},
+        projectDiskPermission,
+        saveProjectDisk: async handle => { state.saved = handle; },
         accessBusy: () => state.accessBusy, setAccessBusy: value => { state.accessBusy = value; },
         setAccessNotice: value => { state.notice = value; },
         disk: () => state.disk, setDisk: value => { state.disk = value; },
@@ -77,6 +78,30 @@ test("viewer selects clark catalogs, lists sorted projects and requests disk rea
         assert.equal(state.permissions.length, 1, "completed selection blocks another system picker");
         assert.deepEqual(state.historyRoots, [handle]);
     }
+});
+
+test("saved disk selection requests permission on click and saves only a successful choice", async () => {
+    const { state, pick } = runtime(() => assert.fail("Unexpected system picker"));
+    const previous = directory("clark.Old");
+    const catalog = directory("clark.New");
+    const saved = directory("\\", [catalog]);
+    let allowed = false;
+    saved.requestPermission = async options => {
+        assert.deepEqual(options, { mode: "readwrite" });
+        return allowed ? "granted" : "denied";
+    };
+    state.root = previous;
+    await pick(saved);
+    assert.equal(state.root, previous);
+    assert.equal(state.saved, undefined);
+    assert.equal(state.diskPicked, false);
+    assert.match(state.notice, /не разрешён/);
+    allowed = true;
+    await pick(saved);
+    assert.equal(state.root, catalog);
+    assert.equal(state.saved, saved);
+    assert.equal(state.diskPicked, true);
+    assert.deepEqual(state.permissions, []);
 });
 
 test("cancelled and denied picks allow a successful retry before locking selection", async () => {
